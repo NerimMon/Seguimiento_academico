@@ -97,4 +97,10 @@ interface OperacionProfesorDao {
 
     @Query("SELECT * FROM citas_tutores ORDER BY id DESC")
     fun observarCitas(): Flow<List<CitaTutorEntidad>>
+
+    @Query("SELECT * FROM asistencias WHERE grupo = :grupo ORDER BY fecha DESC, matriculaAlumno ASC")
+    suspend fun obtenerAsistenciasPorGrupo(grupo: String): List<AsistenciaEntidad>
+
+    @Query("SELECT * FROM calificaciones WHERE grupo = :grupo")
+    suspend fun obtenerCalificacionesPorGrupo(grupo: String): List<CalificacionEntidad>
 }

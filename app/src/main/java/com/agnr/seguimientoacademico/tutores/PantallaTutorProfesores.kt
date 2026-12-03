@@ -40,10 +40,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.agnr.seguimientoacademico.BarraSuperiorPantalla
 
 @Composable
 fun PantallaTutorProfesores(
+    profesores: List<ProfesorLocal> = emptyList(),
+    grupos: List<GrupoLocal> = emptyList(),
     onSeleccionarProfesor: (ProfesorTutorInfo) -> Unit,
     onAbrirMenu: () -> Unit = {},
     onRegresar: () -> Unit = {}
@@ -53,10 +54,36 @@ fun PantallaTutorProfesores(
     val azulClaro = Color(0xFFDCE6F1)
     var busqueda by remember { mutableStateOf("") }
 
-    val filtrados = profesoresTutorEjemplo.filter {
-        busqueda.isBlank() ||
-                it.nombre.contains(busqueda, ignoreCase = true) ||
-                it.materia.contains(busqueda, ignoreCase = true)
+    val listaProfesores = remember(profesores, grupos) {
+        profesores.map { prof ->
+            val nombreCompleto = listOf(prof.nombres, prof.apellidoPaterno, prof.apellidoMaterno)
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+                .ifBlank { prof.numeroEmpleado }
+
+            val grupoAsignado = grupos.firstOrNull { g ->
+                g.profesores.any {
+                    it.equals(nombreCompleto, ignoreCase = true) ||
+                            it.equals(prof.numeroEmpleado, ignoreCase = true)
+                }
+            }?.grupo ?: grupos.firstOrNull()?.grupo.orEmpty()
+
+            ProfesorTutorInfo(
+                nombre = nombreCompleto,
+                materia = prof.materias.ifBlank { "General" },
+                grupo = grupoAsignado,
+                turno = "Matutino"
+            )
+        }
+    }
+
+    val filtrados = remember(listaProfesores, busqueda) {
+        listaProfesores.filter {
+            busqueda.isBlank() ||
+                    it.nombre.contains(busqueda, ignoreCase = true) ||
+                    it.materia.contains(busqueda, ignoreCase = true) ||
+                    it.grupo.contains(busqueda, ignoreCase = true)
+        }
     }
 
     Column(
@@ -105,64 +132,74 @@ fun PantallaTutorProfesores(
             modifier = Modifier.fillMaxWidth()
         )
 
-        filtrados.forEach { prof ->
-            Spacer(modifier = Modifier.height(12.dp))
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = azulClaro),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSeleccionarProfesor(prof) }
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+        if (filtrados.isEmpty()) {
+            Spacer(modifier = Modifier.height(20.dp))
+            Text(
+                text = "No hay profesores disponibles.",
+                fontSize = 14.sp,
+                color = Color(0xFF64748B),
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+        } else {
+            filtrados.forEach { prof ->
+                Spacer(modifier = Modifier.height(12.dp))
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = azulClaro),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp)
+                        .clickable { onSeleccionarProfesor(prof) }
                 ) {
-                    Box(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .size(54.dp)
-                            .background(Color.White, RoundedCornerShape(27.dp)),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(14.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Person,
-                            contentDescription = prof.nombre,
-                            tint = azulOscuro,
-                            modifier = Modifier.size(32.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = prof.materia,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF1A202C)
-                        )
-                        Text(
-                            text = prof.nombre,
-                            fontSize = 14.sp,
-                            color = Color(0xFF334155)
-                        )
-                        Text(
-                            text = "${prof.grupo} | ${prof.turno}",
-                            fontSize = 13.sp,
-                            color = Color(0xFF64748B)
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "Ver más",
-                            tint = azulOscuro
-                        )
-                        Text(
-                            text = "Ver más",
-                            fontSize = 12.sp,
-                            color = azulOscuro
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .background(Color.White, RoundedCornerShape(27.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = prof.nombre,
+                                tint = azulOscuro,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = prof.materia,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF1A202C)
+                            )
+                            Text(
+                                text = prof.nombre,
+                                fontSize = 14.sp,
+                                color = Color(0xFF334155)
+                            )
+                            Text(
+                                text = "${prof.grupo} | ${prof.turno}",
+                                fontSize = 13.sp,
+                                color = Color(0xFF64748B)
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Ver más",
+                                tint = azulOscuro
+                            )
+                            Text(
+                                text = "Ver más",
+                                fontSize = 12.sp,
+                                color = azulOscuro
+                            )
+                        }
                     }
                 }
             }

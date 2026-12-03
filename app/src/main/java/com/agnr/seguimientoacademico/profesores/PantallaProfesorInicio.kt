@@ -56,13 +56,13 @@ enum class RutaProfesor {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PantallaProfesorInicio(
-    usuario: UsuarioLocal? = null,
+    usuario: UsuarioLocal?,
     profesores: List<ProfesorLocal> = emptyList(),
     grupos: List<GrupoLocal> = emptyList(),
-    onNavegar: (RutaProfesor) -> Unit = {},
-    onGrupoClick: (GrupoProfesor) -> Unit = {},
-    onAbrirMenu: () -> Unit = {},
-    onCerrarSesion: () -> Unit = {}
+    onNavegar: (RutaProfesor) -> Unit,
+    onGrupoClick: (GrupoProfesor) -> Unit,
+    onAbrirMenu: () -> Unit,
+    onCerrarSesion: () -> Unit
 ) {
     val nombreMostrado = usuario?.nombre?.takeIf { it.isNotBlank() } ?: "Laura Ramírez"
 

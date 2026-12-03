@@ -22,14 +22,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.agnr.seguimientoacademico.BarraSuperiorPantalla
-import com.agnr.seguimientoacademico.UsuarioLocal
 
 enum class RutaTutor {
     INICIO,
@@ -50,16 +49,13 @@ data class ProfesorTutorInfo(
     val turno: String
 )
 
-val profesoresTutorEjemplo = listOf(
-    ProfesorTutorInfo("Lic. Laura Gómez", "Matemáticas", "4° A", "Matutino"),
-    ProfesorTutorInfo("Mtra. Sofía Lee", "Español", "4° A", "Matutino"),
-    ProfesorTutorInfo("Dr. Carlos Díaz", "Historia", "4° A", "Matutino"),
-    ProfesorTutorInfo("Mtra. Ana Ruiz", "Ciencias", "4° A", "Matutino")
-)
-
 @Composable
 fun PantallaTutorInicio(
     usuario: UsuarioLocal?,
+    alumnos: List<AlumnoLocal> = emptyList(),
+    profesores: List<ProfesorLocal> = emptyList(),
+    grupos: List<GrupoLocal> = emptyList(),
+    onSeleccionarProfesor: (ProfesorTutorInfo) -> Unit = {},
     onNavegar: (RutaTutor) -> Unit,
     onAbrirMenu: () -> Unit,
     onCerrarSesion: () -> Unit
@@ -67,6 +63,51 @@ fun PantallaTutorInicio(
     val fondo = Color(0xFFF5F8FB)
     val azulOscuro = Color(0xFF15395B)
     val azulClaro = Color(0xFFDCE6F1)
+
+    val alumnoPrincipal = remember(alumnos) { alumnos.firstOrNull() }
+    val grupoPrincipal = remember(alumnoPrincipal, grupos) {
+        alumnoPrincipal?.grado?.takeIf { it.isNotBlank() }
+            ?: grupos.firstOrNull()?.grupo
+            ?: ""
+    }
+
+    val profesoresBD = remember(profesores, grupoPrincipal) {
+        profesores.map { prof ->
+            val nombreCompleto = listOf(prof.nombres, prof.apellidoPaterno, prof.apellidoMaterno)
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+                .ifBlank { prof.numeroEmpleado }
+
+            val grupoAsignado = grupos.firstOrNull { g ->
+                g.profesores.any {
+                    it.equals(nombreCompleto, ignoreCase = true) ||
+                            it.equals(prof.numeroEmpleado, ignoreCase = true)
+                }
+            }?.grupo ?: grupoPrincipal
+
+            ProfesorTutorInfo(
+                nombre = nombreCompleto,
+                materia = prof.materias.ifBlank { "General" },
+                grupo = grupoAsignado,
+                turno = "Matutino"
+            )
+        }
+    }
+
+    val tituloSubseccion = remember(alumnoPrincipal, grupoPrincipal) {
+        val nombreAlumno = alumnoPrincipal?.let {
+            listOf(it.nombres, it.apellidoPaterno, it.apellidoMaterno)
+                .filter { parte -> parte.isNotBlank() }
+                .joinToString(" ")
+        }.orEmpty()
+
+        when {
+            nombreAlumno.isNotBlank() && grupoPrincipal.isNotBlank() -> "$nombreAlumno | $grupoPrincipal"
+            nombreAlumno.isNotBlank() -> nombreAlumno
+            grupoPrincipal.isNotBlank() -> "Grupo $grupoPrincipal"
+            else -> "Sin alumno registrado"
+        }
+    }
 
     val secciones = listOf(
         "Información del Alumno" to RutaTutor.ALUMNO,
@@ -98,7 +139,7 @@ fun PantallaTutorInicio(
         )
 
         BarraSuperiorPantalla(
-            tituloSeccion = "Mateo Luna Pérez | 4° A",
+            tituloSeccion = tituloSubseccion,
             esCuestionario = false,
             onAbrirMenu = onAbrirMenu,
             onRegresarConfirmado = onCerrarSesion
@@ -111,7 +152,12 @@ fun PantallaTutorInicio(
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onNavegar(destino) }
+                    .clickable {
+                        if (destino == RutaTutor.PROFESORES && profesoresBD.isNotEmpty()) {
+                            onSeleccionarProfesor(profesoresBD.first())
+                        }
+                        onNavegar(destino)
+                    }
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

@@ -66,29 +66,87 @@ abstract class SeguimientoDatabase : RoomDatabase() {
         private suspend fun poblarDatosIniciales(db: SeguimientoDatabase) {
             db.usuarioDao().insertarTodos(
                 listOf(
-                    UsuarioEntidad("padre1", "123", RolUsuario.PADRE_DE_FAMILIA, "Carlos Mendoza", "Padre de familia"),
-                    UsuarioEntidad("maestro1", "123", RolUsuario.MAESTRO, "Laura Ramírez", "Maestro"),
-                    UsuarioEntidad("director1", "123", RolUsuario.DIRECTOR, "Roberto Guzmán", "Director")
+                    UsuarioEntidad(
+                        usuario = "padre1",
+                        contrasena = "123",
+                        rol = RolUsuario.PADRE_DE_FAMILIA,
+                        nombre = "Carlos Mendoza",
+                        puesto = "Padre de familia"
+                    ),
+                    UsuarioEntidad(
+                        usuario = "padre2",
+                        contrasena = "123",
+                        rol = RolUsuario.PADRE_DE_FAMILIA,
+                        nombre = "Ana Ruiz",
+                        puesto = "Madre de familia"
+                    ),
+                    UsuarioEntidad(
+                        usuario = "maestro1",
+                        contrasena = "123",
+                        rol = RolUsuario.MAESTRO,
+                        nombre = "Laura Ramírez",
+                        puesto = "Maestro"
+                    ),
+                    UsuarioEntidad(
+                        usuario = "director1",
+                        contrasena = "123",
+                        rol = RolUsuario.DIRECTOR,
+                        nombre = "Roberto Guzmán",
+                        puesto = "Director"
+                    )
                 )
             )
+
             db.alumnoDao().insertarTodos(
                 listOf(
-                    AlumnoEntidad("2026001", "Sofía", "López", "Mendoza", "14/05/2014", "carlos.mendoza@correo.com", "3A"),
-                    AlumnoEntidad("2026002", "Mateo", "Ruiz", "Hernández", "22/09/2013", "ana.ruiz@correo.com", "4B")
+                    AlumnoEntidad(
+                        matricula = "2026001",
+                        nombres = "Sofía",
+                        apellidoMaterno = "López",
+                        apellidoPaterno = "Mendoza",
+                        fechaNacimiento = "14/05/2014",
+                        correoTutor = "carlos.mendoza@correo.com",
+                        grado = "3A"
+                    ),
+                    AlumnoEntidad(
+                        matricula = "2026002",
+                        nombres = "Mateo",
+                        apellidoMaterno = "Hernández",
+                        apellidoPaterno = "Ruiz",
+                        fechaNacimiento = "22/09/2013",
+                        correoTutor = "ana.ruiz@correo.com",
+                        grado = "4B"
+                    )
                 )
             )
+
             db.profesorDao().insertarTodos(
                 listOf(
-                    ProfesorEntidad("EMP-101", "Laura", "Gómez", "Ramírez", "laura.ramirez@escuela.edu.mx", "5512345678", "Matemáticas, Ciencias"),
-                    ProfesorEntidad("EMP-102", "Jorge", "Sánchez", "Torres", "jorge.torres@escuela.edu.mx", "5587654321", "Español, Historia")
+                    ProfesorEntidad(
+                        numeroEmpleado = "EMP-101",
+                        nombres = "Laura",
+                        apellidoMaterno = "Gómez",
+                        apellidoPaterno = "Ramírez",
+                        correo = "laura.ramirez@escuela.edu.mx",
+                        telefono = "5512345678",
+                        materias = "Matemáticas, Ciencias"
+                    )
                 )
             )
+
             db.grupoDao().insertarTodos(
                 listOf(
-                    GrupoEntidad("3A", listOf("Laura Ramírez Gómez", "Jorge Torres Sánchez")),
-                    GrupoEntidad("4B", listOf("Laura Ramírez Gómez"))
+                    GrupoEntidad(
+                        grupo = "3A",
+                        profesores = listOf("Laura Ramírez Gómez")
+                    ),
+                    GrupoEntidad(
+                        grupo = "4B",
+                        profesores = listOf("Laura Ramírez Gómez")
+                    )
                 )
             )
+
             db.operacionProfesorDao().insertarJunta(
                 JuntaTutorEntidad(
                     titulo = "Entrega de boletas y seguimiento del 1er parcial",
@@ -97,10 +155,11 @@ abstract class SeguimientoDatabase : RoomDatabase() {
                     aula = "Salón 12"
                 )
             )
+
             db.operacionProfesorDao().upsertCita(
                 CitaTutorEntidad(
                     tutor = "Carlos Mendoza",
-                    alumno = "Sofía Mendoza (3A)",
+                    alumno = "Sofía López Mendoza (3A)",
                     motivo = "Revisión de avance en matemáticas",
                     horarioSolicitado = "Jueves 26/11 · 13:30 hrs"
                 )

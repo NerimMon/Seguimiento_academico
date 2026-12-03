@@ -1,4 +1,4 @@
-package com.agnr.seguimientoacademico
+package com.agnr.seguimientoacademico.tutores
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -31,24 +31,76 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.agnr.seguimientoacademico.AlumnoLocal
 import com.agnr.seguimientoacademico.BarraSuperiorPantalla
+import com.agnr.seguimientoacademico.UsuarioLocal
+import com.agnr.seguimientoacademico.data.local.CalificacionEntidad
+import com.agnr.seguimientoacademico.data.local.RecadoGrupalEntidad
+import com.agnr.seguimientoacademico.data.local.ReporteActividadEntidad
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private fun formatearFechaMillis(millis: Long): String {
+    if (millis <= 0L) return ""
+    val formato = SimpleDateFormat("dd MMM yyyy", Locale("es", "MX"))
+    return formato.format(Date(millis))
+}
+
+private fun resolverAlumnoTutor(
+    usuario: UsuarioLocal?,
+    alumnos: List<AlumnoLocal>
+): AlumnoLocal? {
+    if (alumnos.isEmpty()) return null
+    val claveUsuario = usuario?.usuario?.trim().orEmpty()
+    val nombreUsuario = usuario?.nombre?.trim().orEmpty()
+
+    return alumnos.firstOrNull { alumno ->
+        (claveUsuario.isNotEmpty() && alumno.correoTutor.contains(claveUsuario, ignoreCase = true)) ||
+                (nombreUsuario.isNotEmpty() && alumno.correoTutor.contains(nombreUsuario, ignoreCase = true))
+    } ?: alumnos.firstOrNull()
+}
 
 @Composable
 fun PantallaTutorReportes(
+    usuario: UsuarioLocal? = null,
+    alumnos: List<AlumnoLocal> = emptyList(),
+    reportes: List<ReporteActividadEntidad> = emptyList(),
     onAbrirMenu: () -> Unit = {},
     onRegresar: () -> Unit = {}
 ) {
     val fondo = Color(0xFFF5F8FB)
     val azulOscuro = Color(0xFF15395B)
 
-    val reportes = listOf(
-        Triple("Falta de Material | Matemáticas", "15 Nov - Prof. Gómez", "No trajo el libro ni la libreta para la actividad en clase."),
-        Triple("No Trabajó | Historia", "12 Nov - Dra. Díaz", "Se distrajo toda la sesión y no completó los ejercicios de historia."),
-        Triple("Problema de Conducta | Educación Física", "10 Nov - Prof. Ruíz", "Se peleó/discutió con un compañero durante el juego."),
-        Triple("Inasistencia/Retardo | Ciencias", "08 Nov - Mtra. Lee", "Llegó 20 minutos tarde y se perdió la explicación de la clase."),
-        Triple("Olvidó Tarea | Español", "05 Nov - Mtra. Lee", "No entregó la tarea correspondiente a la lectura de comprensión."),
-        Triple("Falta de Atención | Artes", "02 Nov - Mtra. Cruz", "Se mostró disperso durante la explicación de la clase.")
-    )
+    val alumnoTutor = remember(usuario, alumnos) {
+        resolverAlumnoTutor(usuario, alumnos)
+    }
+
+    val nombreAlumno = remember(alumnoTutor) {
+        alumnoTutor?.let {
+            listOf(it.nombres, it.apellidoPaterno, it.apellidoMaterno)
+                .filter { parte -> parte.isNotBlank() }
+                .joinToString(" ")
+        }.orEmpty()
+    }
+
+    val encabezadoAlumno = if (alumnoTutor != null) {
+        "$nombreAlumno | ${alumnoTutor.grado}"
+    } else {
+        usuario?.nombre ?: "Alumno"
+    }
+
+    val reportesFiltrados = remember(reportes, nombreAlumno, alumnoTutor) {
+        if (nombreAlumno.isBlank()) {
+            reportes
+        } else {
+            val propios = reportes.filter {
+                it.alumnoNombre.equals(nombreAlumno, ignoreCase = true) ||
+                        it.alumnoNombre.contains(nombreAlumno, ignoreCase = true)
+            }
+            propios.ifEmpty { reportes }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -65,7 +117,7 @@ fun PantallaTutorReportes(
             modifier = Modifier.align(Alignment.CenterHorizontally)
         )
         Text(
-            text = "Mateo Luna Pérez | 4° A",
+            text = encabezadoAlumno,
             fontSize = 14.sp,
             color = Color(0xFF64748B),
             modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -78,18 +130,42 @@ fun PantallaTutorReportes(
             onRegresarConfirmado = onRegresar
         )
 
-        reportes.forEach { (titulo, subtitulo, detalle) ->
-            Spacer(modifier = Modifier.height(10.dp))
+        if (reportesFiltrados.isEmpty()) {
+            Spacer(modifier = Modifier.height(14.dp))
             Card(
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(titulo, fontWeight = FontWeight.Bold, color = azulOscuro, fontSize = 15.sp)
-                    Text(subtitulo, fontSize = 12.sp, color = Color(0xFF64748B))
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(detalle, fontSize = 14.sp, color = Color(0xFF1A202C))
+                Text(
+                    text = "Aún no hay reportes registrados en la base de datos.",
+                    fontSize = 14.sp,
+                    color = Color(0xFF64748B),
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
+        } else {
+            reportesFiltrados.forEach { rep ->
+                val fechaTexto = formatearFechaMillis(rep.fechaRegistro)
+                val titulo = if (rep.titulo.isNotBlank()) "${rep.tipo} | ${rep.titulo}" else rep.tipo
+                val subtitulo = listOf(fechaTexto, rep.alumnoNombre)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(titulo, fontWeight = FontWeight.Bold, color = azulOscuro, fontSize = 15.sp)
+                        if (subtitulo.isNotBlank()) {
+                            Text(subtitulo, fontSize = 12.sp, color = Color(0xFF64748B))
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(rep.observaciones, fontSize = 14.sp, color = Color(0xFF1A202C))
+                    }
                 }
             }
         }
@@ -98,6 +174,7 @@ fun PantallaTutorReportes(
 
 @Composable
 fun PantallaTutorAnuncios(
+    recados: List<RecadoGrupalEntidad> = emptyList(),
     onAbrirMenu: () -> Unit = {},
     onRegresar: () -> Unit = {}
 ) {
@@ -105,15 +182,15 @@ fun PantallaTutorAnuncios(
     val azulOscuro = Color(0xFF15395B)
     var filtro by remember { mutableStateOf("") }
 
-    val anuncios = listOf(
-        Triple("27 Nov | Junta Escolar", "Reunión de Padres de Familia", "Fecha: Viernes 27 de Nov | Hora: 8:00 AM. Lugar: Auditorio Principal. Se tratarán temas de evaluación del segundo trimestre y entrega de calificaciones."),
-        Triple("10 Dic | Convivio/Evento", "Festejo de Fin de Año", "Fecha: Jueves 10 de Dic | Hora: 10:00 AM. Lugar: Patios de la Escuela. Compartiremos un desayuno navideño con los alumnos."),
-        Triple("18 Dic | Festival/Cultural", "Festival de Invierno y Bailables", "Fecha: Viernes 18 de Dic | Hora: 4:00 PM. Lugar: Explanada de la Escuela. Presentación de los grupos de primaria con bailes tradicionales.")
-    ).filter {
-        filtro.isBlank() ||
-                it.first.contains(filtro, ignoreCase = true) ||
-                it.second.contains(filtro, ignoreCase = true) ||
-                it.third.contains(filtro, ignoreCase = true)
+    val anunciosFiltrados = remember(recados, filtro) {
+        recados.filter { recado ->
+            val fechaTexto = formatearFechaMillis(recado.fechaEnvio)
+            filtro.isBlank() ||
+                    recado.asunto.contains(filtro, ignoreCase = true) ||
+                    recado.grupo.contains(filtro, ignoreCase = true) ||
+                    recado.mensaje.contains(filtro, ignoreCase = true) ||
+                    fechaTexto.contains(filtro, ignoreCase = true)
+        }
     }
 
     Column(
@@ -142,7 +219,7 @@ fun PantallaTutorAnuncios(
         OutlinedTextField(
             value = filtro,
             onValueChange = { filtro = it },
-            placeholder = { Text("Buscar or filtra por tipo de anuncio", color = Color(0xFF8A94A6)) },
+            placeholder = { Text("Buscar o filtrar por tipo de anuncio", color = Color(0xFF8A94A6)) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
@@ -153,18 +230,41 @@ fun PantallaTutorAnuncios(
             modifier = Modifier.fillMaxWidth()
         )
 
-        anuncios.forEach { (encabezado, titulo, descripcion) ->
-            Spacer(modifier = Modifier.height(12.dp))
+        if (anunciosFiltrados.isEmpty()) {
+            Spacer(modifier = Modifier.height(14.dp))
             Card(
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(encabezado, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = azulOscuro)
-                    Text(titulo, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1A202C))
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(descripcion, fontSize = 14.sp, color = Color(0xFF475569))
+                Text(
+                    text = "No hay anuncios registrados en la base de datos.",
+                    fontSize = 14.sp,
+                    color = Color(0xFF64748B),
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
+        } else {
+            anunciosFiltrados.forEach { recado ->
+                val fechaTexto = formatearFechaMillis(recado.fechaEnvio)
+                val encabezado = listOf(fechaTexto, recado.grupo)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" | ")
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        if (encabezado.isNotBlank()) {
+                            Text(encabezado, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = azulOscuro)
+                        }
+                        Text(recado.asunto, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1A202C))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(recado.mensaje, fontSize = 14.sp, color = Color(0xFF475569))
+                    }
                 }
             }
         }
@@ -173,20 +273,51 @@ fun PantallaTutorAnuncios(
 
 @Composable
 fun PantallaTutorCalificaciones(
+    usuario: UsuarioLocal? = null,
+    alumnos: List<AlumnoLocal> = emptyList(),
+    calificaciones: List<CalificacionEntidad> = emptyList(),
     onAbrirMenu: () -> Unit = {},
     onRegresar: () -> Unit = {}
 ) {
     val fondo = Color(0xFFF5F8FB)
     val azulOscuro = Color(0xFF15395B)
 
-    val calificaciones = listOf(
-        listOf("Matemáticas", "8.5", "9.0", "8.8"),
-        listOf("Español", "9.2", "8.5", "9.0"),
-        listOf("Historia", "7.5", "8.0", "8.2"),
-        listOf("Ciencias", "6.8", "7.5", "-"),
-        listOf("Geografía", "8.0", "8.5", "8.7"),
-        listOf("Inglés", "9.5", "9.2", "9.8")
-    )
+    val alumnoTutor = remember(usuario, alumnos) {
+        resolverAlumnoTutor(usuario, alumnos)
+    }
+
+    val calificacionesAlumno = remember(calificaciones, alumnoTutor) {
+        val filtradas = if (alumnoTutor != null) {
+            calificaciones.filter { it.matriculaAlumno == alumnoTutor.matricula }
+        } else {
+            calificaciones
+        }
+        filtradas.filter { it.nota.isNotBlank() }
+    }
+
+    val notasNumericas = remember(calificacionesAlumno) {
+        calificacionesAlumno.mapNotNull { it.nota.replace(",", ".").toDoubleOrNull() }
+    }
+
+    val promedioGeneralTexto = remember(notasNumericas) {
+        if (notasNumericas.isEmpty()) "-"
+        else String.format(Locale.US, "%.1f", notasNumericas.average())
+    }
+
+    val filasPorParcial = remember(calificacionesAlumno) {
+        calificacionesAlumno
+            .groupBy { it.parcial.ifBlank { "General" } }
+            .toSortedMap()
+    }
+
+    val encabezadoAlumno = if (alumnoTutor != null) {
+        val nombre = listOf(alumnoTutor.nombres, alumnoTutor.apellidoPaterno, alumnoTutor.apellidoMaterno)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        "$nombre | ${alumnoTutor.grado}"
+    } else {
+        usuario?.nombre ?: "Alumno"
+    }
 
     Column(
         modifier = Modifier
@@ -203,7 +334,7 @@ fun PantallaTutorCalificaciones(
             modifier = Modifier.align(Alignment.CenterHorizontally)
         )
         Text(
-            text = "Mateo Luna Pérez | 4° A",
+            text = encabezadoAlumno,
             fontSize = 14.sp,
             color = Color(0xFF64748B),
             modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -229,7 +360,7 @@ fun PantallaTutorCalificaciones(
                     .padding(14.dp)
             ) {
                 Text("Promedio General:", fontSize = 14.sp, color = Color(0xFF64748B))
-                Text("8.6", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = azulOscuro)
+                Text(promedioGeneralTexto, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = azulOscuro)
             }
         }
 
@@ -240,27 +371,35 @@ fun PantallaTutorCalificaciones(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Text("Materia", fontWeight = FontWeight.Bold, color = azulOscuro, modifier = Modifier.weight(1.4f))
-                    Text("Periodo 1", fontWeight = FontWeight.Bold, color = azulOscuro, modifier = Modifier.weight(1f))
-                    Text("Periodo 2", fontWeight = FontWeight.Bold, color = azulOscuro, modifier = Modifier.weight(1f))
-                    Text("Periodo 3", fontWeight = FontWeight.Bold, color = azulOscuro, modifier = Modifier.weight(1f))
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                HorizontalDivider()
-
-                calificaciones.forEach { fila ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp)
-                    ) {
-                        Text(fila[0], fontWeight = FontWeight.Bold, color = Color(0xFF1A202C), modifier = Modifier.weight(1.4f))
-                        Text(fila[1], color = Color(0xFF334155), modifier = Modifier.weight(1f))
-                        Text(fila[2], color = Color(0xFF334155), modifier = Modifier.weight(1f))
-                        Text(fila[3], color = Color(0xFF334155), modifier = Modifier.weight(1f))
+                if (filasPorParcial.isEmpty()) {
+                    Text(
+                        text = "Aún no hay calificaciones registradas en la base de datos.",
+                        fontSize = 14.sp,
+                        color = Color(0xFF64748B)
+                    )
+                } else {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Text("Periodo", fontWeight = FontWeight.Bold, color = azulOscuro, modifier = Modifier.weight(1.4f))
+                        Text("Grupo", fontWeight = FontWeight.Bold, color = azulOscuro, modifier = Modifier.weight(1f))
+                        Text("Nota", fontWeight = FontWeight.Bold, color = azulOscuro, modifier = Modifier.weight(1f))
                     }
-                    HorizontalDivider(color = Color(0xFFF1F5F9))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider()
+
+                    filasPorParcial.forEach { (parcial, registros) ->
+                        registros.forEach { reg ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                Text(parcial, fontWeight = FontWeight.Bold, color = Color(0xFF1A202C), modifier = Modifier.weight(1.4f))
+                                Text(reg.grupo, color = Color(0xFF334155), modifier = Modifier.weight(1f))
+                                Text(reg.nota, color = Color(0xFF334155), modifier = Modifier.weight(1f))
+                            }
+                            HorizontalDivider(color = Color(0xFFF1F5F9))
+                        }
+                    }
                 }
             }
         }

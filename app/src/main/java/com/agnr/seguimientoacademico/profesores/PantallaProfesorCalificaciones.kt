@@ -2,6 +2,7 @@ package com.agnr.seguimientoacademico.profesores
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -27,11 +28,19 @@ private val AzulMarino = Color(0xFF284361)
 private val TextoOscuro = Color(0xFF1E293B)
 private val TextoSecundario = Color(0xFF64748B)
 
+private fun normalizarGrupoCalif(valor: String): String =
+    valor.removePrefix("Grupo ")
+        .replace("°", "")
+        .replace(" ", "")
+        .trim()
+        .uppercase()
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PantallaProfesorCalificaciones(
     grupos: List<GrupoLocal> = emptyList(),
     alumnos: List<AlumnoLocal> = emptyList(),
+    onCargarCalificaciones: suspend (String, String) -> Map<String, String> = { _, _ -> emptyMap() },
     onGuardarCalificaciones: suspend (String, String, Map<String, String>) -> Unit = { _, _, _ -> },
     onAbrirMenu: () -> Unit = {},
     onRegresar: () -> Unit = {}
@@ -39,7 +48,10 @@ fun PantallaProfesorCalificaciones(
     val scope = rememberCoroutineScope()
 
     val gruposDisponibles = remember(grupos) {
-        grupos.map { it.grupo }.distinct().ifEmpty { listOf("3A", "4B") }
+        grupos.map { it.grupo.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .ifEmpty { listOf("3A", "4B") }
     }
     val parciales = listOf("Parcial 1", "Parcial 2", "Parcial 3")
 
@@ -50,15 +62,20 @@ fun PantallaProfesorCalificaciones(
     var mensajeGuardado by remember { mutableStateOf(false) }
 
     val alumnosGrupo = remember(grupoSeleccionado, alumnos) {
+        val objetivo = normalizarGrupoCalif(grupoSeleccionado)
         val filtrados = alumnos.filter {
-            it.grado.equals(grupoSeleccionado, ignoreCase = true)
+            normalizarGrupoCalif(it.grado) == objetivo
         }
         filtrados.ifEmpty { alumnos }
     }
 
-    val notas = remember(grupoSeleccionado, parcialSeleccionado, alumnosGrupo) {
-        mutableStateMapOf<String, String>().apply {
-            alumnosGrupo.forEach { put(it.matricula, "9.0") }
+    val notas = remember { mutableStateMapOf<String, String>() }
+
+    LaunchedEffect(grupoSeleccionado, parcialSeleccionado, alumnosGrupo) {
+        val guardadas = onCargarCalificaciones(grupoSeleccionado, parcialSeleccionado)
+        notas.clear()
+        alumnosGrupo.forEach { alumno ->
+            notas[alumno.matricula] = guardadas[alumno.matricula] ?: "9.0"
         }
     }
 
@@ -139,28 +156,41 @@ fun PantallaProfesorCalificaciones(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Grupo y Periodo", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextoOscuro)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        gruposDisponibles.forEach { g ->
+                    Text(
+                        text = "Grupo y Periodo · Grupo $grupoSeleccionado",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextoOscuro
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(gruposDisponibles, key = { it }) { g ->
                             FilterChip(
                                 selected = g == grupoSeleccionado,
                                 onClick = {
                                     grupoSeleccionado = g
                                     mensajeGuardado = false
                                 },
-                                label = { Text("Grupo $g") }
+                                label = { Text("Grupo $g") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = AzulMarino,
+                                    selectedLabelColor = Color.White
+                                )
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        parciales.forEach { p ->
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(parciales, key = { it }) { p ->
                             FilterChip(
                                 selected = p == parcialSeleccionado,
                                 onClick = {
                                     parcialSeleccionado = p
                                     mensajeGuardado = false
                                 },
-                                label = { Text(p) }
+                                label = { Text(p) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = AzulMarino,
+                                    selectedLabelColor = Color.White
+                                )
                             )
                         }
                     }
@@ -173,6 +203,12 @@ fun PantallaProfesorCalificaciones(
             ) {
                 items(alumnosGrupo, key = { it.matricula }) { alumno ->
                     val valorNota = notas[alumno.matricula] ?: ""
+                    val nombreCompleto = listOf(
+                        alumno.nombres,
+                        alumno.apellidoPaterno,
+                        alumno.apellidoMaterno
+                    ).filter { it.isNotBlank() }.joinToString(" ")
+
                     Card(
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White)
@@ -186,13 +222,13 @@ fun PantallaProfesorCalificaciones(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${alumno.nombres} ${alumno.apellidoPaterno}",
+                                    text = nombreCompleto,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = TextoOscuro
                                 )
                                 Text(
-                                    text = "Matrícula: ${alumno.matricula}",
+                                    text = "Matrícula: ${alumno.matricula} · Grupo ${alumno.grado}",
                                     fontSize = 12.sp,
                                     color = TextoSecundario
                                 )
