@@ -2,6 +2,7 @@ package com.agnr.seguimientoacademico
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -12,10 +13,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.agnr.seguimientoacademico.data.local.AlumnoEntidad
+import com.agnr.seguimientoacademico.data.local.AsistenciaEntidad
+import com.agnr.seguimientoacademico.data.local.CalificacionEntidad
 import com.agnr.seguimientoacademico.data.local.GrupoEntidad
 import com.agnr.seguimientoacademico.data.local.ProfesorEntidad
 import com.agnr.seguimientoacademico.data.local.SeguimientoDatabase
 import com.agnr.seguimientoacademico.data.repository.SeguimientoRepository
+import com.agnr.seguimientoacademico.profesores.EstadoAsistencia
 import com.agnr.seguimientoacademico.profesores.GrupoProfesor
 import com.agnr.seguimientoacademico.profesores.PantallaProfesorAsistencia
 import com.agnr.seguimientoacademico.profesores.PantallaProfesorCalificaciones
@@ -25,6 +29,7 @@ import com.agnr.seguimientoacademico.profesores.PantallaProfesorJuntasTutores
 import com.agnr.seguimientoacademico.profesores.PantallaProfesorMensajesPadres
 import com.agnr.seguimientoacademico.profesores.PantallaProfesorRecadoGrupal
 import com.agnr.seguimientoacademico.profesores.PantallaProfesorReporteActividad
+import com.agnr.seguimientoacademico.profesores.RegistroAsistenciaHistorial
 import com.agnr.seguimientoacademico.profesores.RutaProfesor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -58,14 +63,22 @@ private fun AppSeguimientoAcademico(
     var rutaTutor by remember { mutableStateOf(RutaTutor.INICIO) }
     var rutaProfesor by remember { mutableStateOf(RutaProfesor.INICIO) }
     var grupoSeleccionado by remember { mutableStateOf<GrupoProfesor?>(null) }
-    var profesorSeleccionado by remember { mutableStateOf(profesoresTutorEjemplo.first()) }
+    var profesorSeleccionado by remember {
+        mutableStateOf(
+            ProfesorTutorInfo(
+                nombre = "",
+                materia = "",
+                grupo = "",
+                turno = "Matutino"
+            )
+        )
+    }
     var subidaInicialEjecutada by remember { mutableStateOf(false) }
 
     val alumnosRoom by repositorio.observarAlumnos().collectAsState(initial = emptyList())
     val profesoresRoom by repositorio.observarProfesores().collectAsState(initial = emptyList())
     val gruposRoom by repositorio.observarGrupos().collectAsState(initial = emptyList())
 
-    // Dispara la subida en lifecycleScope para que no se cancele al cambiar de vista en Compose
     LaunchedEffect(usuarioActual?.usuario) {
         if (usuarioActual != null && !subidaInicialEjecutada) {
             subidaInicialEjecutada = true
@@ -127,6 +140,39 @@ private fun AppSeguimientoAcademico(
         rutaActual = RutaPantalla.LOGIN
     }
 
+    val manejarGestoAtras: () -> Unit = {
+        when (usuarioActual?.rol) {
+            RolUsuario.PADRE_DE_FAMILIA -> {
+                when (rutaTutor) {
+                    RutaTutor.INICIO -> cerrarSesion()
+                    RutaTutor.DETALLE_PROFESOR -> rutaTutor = RutaTutor.PROFESORES
+                    RutaTutor.SOLICITUD_ASESORIA,
+                    RutaTutor.SOLICITUD_REUNION -> rutaTutor = RutaTutor.DETALLE_PROFESOR
+                    else -> rutaTutor = RutaTutor.INICIO
+                }
+            }
+
+            RolUsuario.MAESTRO -> {
+                when (rutaProfesor) {
+                    RutaProfesor.INICIO -> cerrarSesion()
+                    else -> rutaProfesor = RutaProfesor.INICIO
+                }
+            }
+
+            else -> {
+                when (rutaActual) {
+                    RutaPantalla.LOGIN -> Unit
+                    RutaPantalla.MENU -> cerrarSesion()
+                    else -> rutaActual = RutaPantalla.MENU
+                }
+            }
+        }
+    }
+
+    BackHandler(enabled = rutaActual != RutaPantalla.LOGIN) {
+        manejarGestoAtras()
+    }
+
     if (rutaActual == RutaPantalla.LOGIN) {
         Pantalla1Login(
             onAutenticar = { usuarioIngresado, contrasenaIngresada ->
@@ -162,6 +208,10 @@ private fun AppSeguimientoAcademico(
                     when (rutaTutor) {
                         RutaTutor.INICIO -> PantallaTutorInicio(
                             usuario = usuarioActual,
+                            alumnos = listaAlumnos,
+                            profesores = listaProfesores,
+                            grupos = listaGrupos,
+                            onSeleccionarProfesor = { profesorSeleccionado = it },
                             onNavegar = { rutaTutor = it },
                             onAbrirMenu = abrirMenu,
                             onCerrarSesion = cerrarSesion
@@ -171,6 +221,8 @@ private fun AppSeguimientoAcademico(
                             onRegresar = { rutaTutor = RutaTutor.INICIO }
                         )
                         RutaTutor.PROFESORES -> PantallaTutorProfesores(
+                            profesores = listaProfesores,
+                            grupos = listaGrupos,
                             onSeleccionarProfesor = {
                                 profesorSeleccionado = it
                                 rutaTutor = RutaTutor.DETALLE_PROFESOR
@@ -227,13 +279,61 @@ private fun AppSeguimientoAcademico(
                         RutaProfesor.ASISTENCIA -> PantallaProfesorAsistencia(
                             grupos = listaGrupos,
                             alumnos = listaAlumnos,
-                            grupoInicial = grupoSeleccionado,
+                            grupoInicialNombre = grupoSeleccionado?.nombre,
+                            onCargarAsistencia = { grupo, fecha ->
+                                repositorio.obtenerAsistencias(grupo, fecha)
+                                    .associate { entidad ->
+                                        val estado = EstadoAsistencia.entries.firstOrNull {
+                                            it.name.equals(entidad.estado, ignoreCase = true)
+                                        } ?: EstadoAsistencia.PRESENTE
+                                        entidad.matriculaAlumno to estado
+                                    }
+                            },
+                            onCargarHistorialAsistencia = { grupo ->
+                                repositorio.obtenerAsistenciasPorGrupo(grupo)
+                                    .map { entidad ->
+                                        val estado = EstadoAsistencia.entries.firstOrNull {
+                                            it.name.equals(entidad.estado, ignoreCase = true)
+                                        } ?: EstadoAsistencia.PRESENTE
+                                        RegistroAsistenciaHistorial(
+                                            fecha = entidad.fecha,
+                                            matriculaAlumno = entidad.matriculaAlumno,
+                                            estado = estado
+                                        )
+                                    }
+                            },
+                            onGuardarAsistencia = { grupo, fecha, estadosMap ->
+                                val registros = estadosMap.map { (matricula, estado) ->
+                                    AsistenciaEntidad(
+                                        grupo = grupo,
+                                        fecha = fecha,
+                                        matriculaAlumno = matricula,
+                                        estado = estado.name
+                                    )
+                                }
+                                repositorio.guardarAsistencias(registros)
+                            },
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaProfesor = RutaProfesor.INICIO }
                         )
                         RutaProfesor.CALIFICACIONES -> PantallaProfesorCalificaciones(
                             grupos = listaGrupos,
                             alumnos = listaAlumnos,
+                            onCargarCalificaciones = { grupo, parcial ->
+                                repositorio.obtenerCalificaciones(grupo, parcial)
+                                    .associate { it.matriculaAlumno to it.nota }
+                            },
+                            onGuardarCalificaciones = { grupo, parcial, notasMap ->
+                                val registros = notasMap.map { (matricula, notaTexto) ->
+                                    CalificacionEntidad(
+                                        grupo = grupo,
+                                        parcial = parcial,
+                                        matriculaAlumno = matricula,
+                                        nota = notaTexto
+                                    )
+                                }
+                                repositorio.guardarCalificaciones(registros)
+                            },
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaProfesor = RutaProfesor.INICIO }
                         )

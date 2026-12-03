@@ -47,34 +47,34 @@ class SeguimientoRepository(
             Log.d(TAG, "Iniciando subirDatosActualesAFirestore()")
             runCatching {
                 val alumnosActuales = alumnoDao.observarAlumnos().first()
-                Log.d(TAG, "Alumnos locales encontrados: ${alumnosActuales.size}")
+                Log.d(TAG, "Alumnos locales encontrados: \${alumnosActuales.size}")
                 for (alumno in alumnosActuales) {
                     remote.upsertDocumento("alumnos", alumno.matricula, alumno.aMapa())
                     alumnoDao.insertar(alumno.copy(pendienteSync = false))
-                    Log.d(TAG, "Subido alumno ${alumno.matricula}")
+                    Log.d(TAG, "Subido alumno \${alumno.matricula}")
                 }
 
                 val profesoresActuales = profesorDao.observarProfesores().first()
-                Log.d(TAG, "Profesores locales encontrados: ${profesoresActuales.size}")
+                Log.d(TAG, "Profesores locales encontrados: \${profesoresActuales.size}")
                 for (profesor in profesoresActuales) {
                     remote.upsertDocumento("profesores", profesor.numeroEmpleado, profesor.aMapa())
                     profesorDao.marcarSincronizado(profesor.numeroEmpleado)
-                    Log.d(TAG, "Subido profesor ${profesor.numeroEmpleado}")
+                    Log.d(TAG, "Subido profesor \${profesor.numeroEmpleado}")
                 }
 
                 val gruposActuales = grupoDao.observarGrupos().first()
-                Log.d(TAG, "Grupos locales encontrados: ${gruposActuales.size}")
+                Log.d(TAG, "Grupos locales encontrados: \${gruposActuales.size}")
                 for (grupo in gruposActuales) {
                     remote.upsertDocumento("grupos", grupo.grupo, grupo.aMapa())
                     grupoDao.insertar(grupo.copy(pendienteSync = false))
-                    Log.d(TAG, "Subido grupo ${grupo.grupo}")
+                    Log.d(TAG, "Subido grupo \${grupo.grupo}")
                 }
 
                 val usuariosActuales = usuarioDao.observarUsuarios().first()
-                Log.d(TAG, "Usuarios locales encontrados: ${usuariosActuales.size}")
+                Log.d(TAG, "Usuarios locales encontrados: \${usuariosActuales.size}")
                 for (usuario in usuariosActuales) {
                     remote.upsertDocumento("usuarios", usuario.usuario, usuario.aMapa())
-                    Log.d(TAG, "Subido usuario ${usuario.usuario}")
+                    Log.d(TAG, "Subido usuario \${usuario.usuario}")
                 }
 
                 Log.d(TAG, "Finalizó subirDatosActualesAFirestore() correctamente")
@@ -189,6 +189,8 @@ class SeguimientoRepository(
         withContext(Dispatchers.IO) {
             operacionDao.obtenerAsistencias(grupo, fecha)
         }
+    suspend fun obtenerAsistenciasPorGrupo(grupo: String): List<AsistenciaEntidad> =
+        operacionDao.obtenerAsistenciasPorGrupo(grupo)
 
     suspend fun guardarAsistencias(registros: List<AsistenciaEntidad>): Boolean =
         withContext(Dispatchers.IO) {
@@ -201,7 +203,7 @@ class SeguimientoRepository(
 
             return@withContext try {
                 for (item in locales) {
-                    val docId = "${item.grupo}_${item.fecha}_${item.matriculaAlumno}"
+                    val docId = "\${item.grupo}_${item.fecha}_${item.matriculaAlumno}"
                     remote.upsertDocumento("asistencias", docId, item.aMapa())
                 }
                 operacionDao.insertarAsistencias(locales.map { it.copy(pendienteSync = false) })
@@ -227,7 +229,7 @@ class SeguimientoRepository(
 
             return@withContext try {
                 for (item in locales) {
-                    val docId = "${item.grupo}_${item.parcial}_${item.matriculaAlumno}"
+                    val docId = "\${item.grupo}_${item.parcial}_${item.matriculaAlumno}"
                     remote.upsertDocumento("calificaciones", docId, item.aMapa())
                 }
                 operacionDao.insertarCalificaciones(locales.map { it.copy(pendienteSync = false) })

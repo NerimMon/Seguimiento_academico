@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import com.agnr.seguimientoacademico.AlumnoLocal
 import com.agnr.seguimientoacademico.GrupoLocal
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 private val FondoPantalla = Color(0xFFF0F4F8)
 private val AzulMarino = Color(0xFF284361)
@@ -36,43 +38,94 @@ enum class EstadoAsistencia(val etiqueta: String, val sigla: String, val color: 
     JUSTIFICADO("Justificado", "J", Color(0xFF2563EB))
 }
 
+data class RegistroAsistenciaHistorial(
+    val fecha: String,
+    val matriculaAlumno: String,
+    val estado: EstadoAsistencia
+)
+
+private fun normalizarGrupo(valor: String): String =
+    valor.removePrefix("Grupo ")
+        .replace("°", "")
+        .replace(" ", "")
+        .trim()
+        .uppercase()
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PantallaProfesorAsistencia(
     grupos: List<GrupoLocal> = emptyList(),
     alumnos: List<AlumnoLocal> = emptyList(),
-    grupoInicial: GrupoProfesor? = null,
-    onGuardarAsistencia: suspend (String, Map<String, EstadoAsistencia>) -> Unit = { _, _ -> },
+    grupoInicialNombre: String? = null,
+    onCargarAsistencia: suspend (String, String) -> Map<String, EstadoAsistencia> = { _, _ -> emptyMap() },
+    onCargarHistorialAsistencia: suspend (String) -> List<RegistroAsistenciaHistorial> = { emptyList() },
+    onGuardarAsistencia: suspend (String, String, Map<String, EstadoAsistencia>) -> Unit = { _, _, _ -> },
     onAbrirMenu: () -> Unit = {},
     onRegresar: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
+    val fechaActual = remember { LocalDate.now().toString() }
 
     val gruposDisponibles = remember(grupos) {
-        grupos.map { it.grupo }.distinct().ifEmpty { listOf("3A", "4B") }
+        grupos.map { it.grupo.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .ifEmpty { listOf("3A", "4B") }
     }
 
-    var grupoSeleccionado by remember(gruposDisponibles) {
+    var grupoSeleccionado by remember(gruposDisponibles, grupoInicialNombre) {
         mutableStateOf(
-            grupoInicial?.nombre?.removePrefix("Grupo ")?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?: gruposDisponibles.first()
+            grupoInicialNombre?.let { nombre ->
+                val limpio = nombre.removePrefix("Grupo ").trim()
+                gruposDisponibles.firstOrNull {
+                    normalizarGrupo(it) == normalizarGrupo(limpio)
+                } ?: limpio.takeIf { it.isNotEmpty() }
+            } ?: gruposDisponibles.first()
         )
     }
 
     val alumnosGrupo = remember(grupoSeleccionado, alumnos) {
+        val objetivo = normalizarGrupo(grupoSeleccionado)
         val filtrados = alumnos.filter {
-            it.grado.equals(grupoSeleccionado, ignoreCase = true)
+            normalizarGrupo(it.grado) == objetivo
         }
         filtrados.ifEmpty { alumnos }
     }
 
-    val asistencias = remember(grupoSeleccionado, alumnosGrupo) {
-        mutableStateMapOf<String, EstadoAsistencia>().apply {
-            alumnosGrupo.forEach { put(it.matricula, EstadoAsistencia.PRESENTE) }
+    val asistencias = remember { mutableStateMapOf<String, EstadoAsistencia>() }
+    var historialRegistros by remember { mutableStateOf<List<RegistroAsistenciaHistorial>>(emptyList()) }
+    var guardadoExitoso by remember { mutableStateOf(false) }
+    var guardando by remember { mutableStateOf(false) }
+
+    suspend fun refrescarHistorial() {
+        val raw = onCargarHistorialAsistencia(grupoSeleccionado)
+        historialRegistros = raw
+            .map { it.copy(fecha = it.fecha.trim(), matriculaAlumno = it.matriculaAlumno.trim()) }
+            .associateBy { "${it.fecha}_${it.matriculaAlumno}" }
+            .values
+            .sortedWith(compareByDescending<RegistroAsistenciaHistorial> { it.fecha }.thenBy { it.matriculaAlumno })
+    }
+
+    LaunchedEffect(grupoSeleccionado, fechaActual, alumnosGrupo) {
+        val guardadas = onCargarAsistencia(grupoSeleccionado, fechaActual)
+        asistencias.clear()
+        alumnosGrupo.forEach { alumno ->
+            asistencias[alumno.matricula] = guardadas[alumno.matricula] ?: EstadoAsistencia.PRESENTE
+        }
+        refrescarHistorial()
+    }
+
+    val nombrePorMatricula = remember(alumnos) {
+        alumnos.associate { alumno ->
+            alumno.matricula to "${alumno.nombres} ${alumno.apellidoPaterno} ${alumno.apellidoMaterno}".trim()
         }
     }
-    var guardadoExitoso by remember { mutableStateOf(false) }
+
+    val historialPorFecha = remember(historialRegistros) {
+        historialRegistros
+            .groupBy { it.fecha }
+            .toSortedMap(compareByDescending { it })
+    }
 
     Scaffold(
         containerColor = FondoPantalla,
@@ -112,7 +165,7 @@ fun PantallaProfesorAsistencia(
                 Column(modifier = Modifier.padding(14.dp)) {
                     if (guardadoExitoso) {
                         Text(
-                            text = "Asistencia del grupo $grupoSeleccionado guardada correctamente.",
+                            text = "Asistencia del grupo $grupoSeleccionado ($fechaActual) guardada.",
                             color = Color(0xFF16A34A),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -120,10 +173,21 @@ fun PantallaProfesorAsistencia(
                         )
                     }
                     Button(
+                        enabled = !guardando,
                         onClick = {
                             scope.launch {
-                                onGuardarAsistencia(grupoSeleccionado, asistencias.toMap())
-                                guardadoExitoso = true
+                                guardando = true
+                                try {
+                                    onGuardarAsistencia(
+                                        grupoSeleccionado,
+                                        fechaActual,
+                                        asistencias.toMap()
+                                    )
+                                    refrescarHistorial()
+                                    guardadoExitoso = true
+                                } finally {
+                                    guardando = false
+                                }
                             }
                         },
                         modifier = Modifier
@@ -134,7 +198,10 @@ fun PantallaProfesorAsistencia(
                     ) {
                         Icon(Icons.Default.Check, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Guardar Asistencia", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (guardando) "Guardando..." else "Guardar Asistencia",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -152,15 +219,27 @@ fun PantallaProfesorAsistencia(
                 colors = CardDefaults.cardColors(containerColor = Color.White)
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = "Selecciona el Grupo",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextoSecundario
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Selecciona el Grupo",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextoSecundario
+                        )
+                        Text(
+                            text = "Fecha: $fechaActual",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AzulMarino
+                        )
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        gruposDisponibles.forEach { grupo ->
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(gruposDisponibles, key = { it }) { grupo ->
                             val seleccionado = grupo == grupoSeleccionado
                             FilterChip(
                                 selected = seleccionado,
@@ -232,6 +311,92 @@ fun PantallaProfesorAsistencia(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp
                                         )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "historial_todos_los_dias") {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Historial de Asistencias · Grupo $grupoSeleccionado",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextoOscuro
+                            )
+
+                            if (historialPorFecha.isEmpty()) {
+                                Text(
+                                    text = "Aún no hay asistencias registradas para este grupo.",
+                                    fontSize = 13.sp,
+                                    color = TextoSecundario
+                                )
+                            } else {
+                                historialPorFecha.forEach { (fecha, registrosDia) ->
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Fecha: $fecha",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = AzulMarino
+                                            )
+                                            Text(
+                                                text = EstadoAsistencia.entries.joinToString(" · ") { estado ->
+                                                    val total = registrosDia.count { it.estado == estado }
+                                                    "${estado.sigla}:$total"
+                                                },
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = TextoSecundario
+                                            )
+                                        }
+
+                                        registrosDia.forEach { reg ->
+                                            val nombreAlumno = nombrePorMatricula[reg.matriculaAlumno]
+                                                ?: reg.matriculaAlumno
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 4.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "$nombreAlumno (${reg.matriculaAlumno})",
+                                                    fontSize = 13.sp,
+                                                    color = TextoOscuro,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = reg.estado.etiqueta,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = reg.estado.color
+                                                )
+                                            }
+                                        }
+
+                                        HorizontalDivider(color = Color(0xFFE2E8F0))
                                     }
                                 }
                             }
