@@ -1,14 +1,17 @@
 package com.agnr.seguimientoacademico.data.local
 
 import android.content.Context
+import android.util.Log
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.agnr.seguimientoacademico.RolUsuario
+import com.agnr.seguimientoacademico.data.repository.SeguimientoRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Database(
@@ -16,6 +19,7 @@ import kotlinx.coroutines.launch
         UsuarioEntidad::class,
         AlumnoEntidad::class,
         ProfesorEntidad::class,
+        TutorEntidad::class,
         GrupoEntidad::class,
         AsistenciaEntidad::class,
         CalificacionEntidad::class,
@@ -24,7 +28,7 @@ import kotlinx.coroutines.launch
         JuntaTutorEntidad::class,
         CitaTutorEntidad::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(ConvertidoresRoom::class)
@@ -33,37 +37,68 @@ abstract class SeguimientoDatabase : RoomDatabase() {
     abstract fun usuarioDao(): UsuarioDao
     abstract fun alumnoDao(): AlumnoDao
     abstract fun profesorDao(): ProfesorDao
+    abstract fun tutorDao(): TutorDao
     abstract fun grupoDao(): GrupoDao
     abstract fun operacionProfesorDao(): OperacionProfesorDao
 
     companion object {
+        private const val TAG = "SeguimientoDatabase"
+
         @Volatile
         private var INSTANCIA: SeguimientoDatabase? = null
 
         fun obtenerInstancia(context: Context): SeguimientoDatabase {
             return INSTANCIA ?: synchronized(this) {
-                val instancia = Room.databaseBuilder(
-                    context.applicationContext,
-                    SeguimientoDatabase::class.java,
-                    "seguimiento_academico.db"
-                )
-                    .addCallback(object : Callback() {
-                        override fun onCreate(db: SupportSQLiteDatabase) {
-                            super.onCreate(db)
-                            INSTANCIA?.let { base ->
+                INSTANCIA ?: run {
+                    lateinit var nuevaInstancia: SeguimientoDatabase
+                    nuevaInstancia = Room.databaseBuilder(
+                        context.applicationContext,
+                        SeguimientoDatabase::class.java,
+                        "seguimiento_academico.db"
+                    )
+                        .fallbackToDestructiveMigration()
+                        .addCallback(object : Callback() {
+                            override fun onCreate(db: SupportSQLiteDatabase) {
+                                super.onCreate(db)
                                 CoroutineScope(Dispatchers.IO).launch {
-                                    poblarDatosIniciales(base)
+                                    asegurarDatosIniciales(nuevaInstancia, subirAFirestore = true)
                                 }
                             }
-                        }
-                    })
-                    .build()
-                INSTANCIA = instancia
-                instancia
+                        })
+                        .build()
+                    INSTANCIA = nuevaInstancia
+                    nuevaInstancia
+                }
             }
         }
 
-        private suspend fun poblarDatosIniciales(db: SeguimientoDatabase) {
+        suspend fun asegurarDatosIniciales(
+            db: SeguimientoDatabase,
+            subirAFirestore: Boolean = true
+        ) {
+            val usuariosActuales = db.usuarioDao().observarUsuarios().first()
+            if (usuariosActuales.isEmpty()) {
+                poblarDatosIniciales(db, subirAFirestore = subirAFirestore)
+            } else if (subirAFirestore) {
+                subirInstanciaAFirestore(db)
+            }
+        }
+
+        suspend fun subirInstanciaAFirestore(db: SeguimientoDatabase) {
+            try {
+                val repo = SeguimientoRepository(db)
+                repo.subirDatosActualesAFirestore()
+            } catch (e: Exception) {
+                Log.w(TAG, "No se pudo subir la instancia a Firestore (sin red o pendiente)", e)
+            }
+        }
+
+        suspend fun poblarDatosIniciales(
+            db: SeguimientoDatabase,
+            subirAFirestore: Boolean = true
+        ) {
+            val marcaPendiente = true
+
             db.usuarioDao().insertarTodos(
                 listOf(
                     UsuarioEntidad(
@@ -71,28 +106,32 @@ abstract class SeguimientoDatabase : RoomDatabase() {
                         contrasena = "123",
                         rol = RolUsuario.PADRE_DE_FAMILIA,
                         nombre = "Carlos Mendoza",
-                        puesto = "Padre de familia"
+                        puesto = "Padre de familia",
+                        pendienteSync = marcaPendiente
                     ),
                     UsuarioEntidad(
                         usuario = "padre2",
                         contrasena = "123",
                         rol = RolUsuario.PADRE_DE_FAMILIA,
                         nombre = "Ana Ruiz",
-                        puesto = "Madre de familia"
+                        puesto = "Madre de familia",
+                        pendienteSync = marcaPendiente
                     ),
                     UsuarioEntidad(
                         usuario = "maestro1",
                         contrasena = "123",
                         rol = RolUsuario.MAESTRO,
                         nombre = "Laura Ramírez",
-                        puesto = "Maestro"
+                        puesto = "Maestro",
+                        pendienteSync = marcaPendiente
                     ),
                     UsuarioEntidad(
                         usuario = "director1",
                         contrasena = "123",
                         rol = RolUsuario.DIRECTOR,
                         nombre = "Roberto Guzmán",
-                        puesto = "Director"
+                        puesto = "Director",
+                        pendienteSync = marcaPendiente
                     )
                 )
             )
@@ -106,7 +145,8 @@ abstract class SeguimientoDatabase : RoomDatabase() {
                         apellidoPaterno = "Mendoza",
                         fechaNacimiento = "14/05/2014",
                         correoTutor = "carlos.mendoza@correo.com",
-                        grado = "3A"
+                        grado = "3A",
+                        pendienteSync = marcaPendiente
                     ),
                     AlumnoEntidad(
                         matricula = "2026002",
@@ -115,7 +155,8 @@ abstract class SeguimientoDatabase : RoomDatabase() {
                         apellidoPaterno = "Ruiz",
                         fechaNacimiento = "22/09/2013",
                         correoTutor = "ana.ruiz@correo.com",
-                        grado = "4B"
+                        grado = "4B",
+                        pendienteSync = marcaPendiente
                     )
                 )
             )
@@ -129,7 +170,33 @@ abstract class SeguimientoDatabase : RoomDatabase() {
                         apellidoPaterno = "Ramírez",
                         correo = "laura.ramirez@escuela.edu.mx",
                         telefono = "5512345678",
-                        materias = "Matemáticas, Ciencias"
+                        materias = "Matemáticas, Ciencias",
+                        pendienteSync = marcaPendiente
+                    )
+                )
+            )
+
+            db.tutorDao().insertarTodos(
+                listOf(
+                    TutorEntidad(
+                        correo = "carlos.mendoza@correo.com",
+                        nombres = "Carlos",
+                        apellidoMaterno = "Gómez",
+                        apellidoPaterno = "Mendoza",
+                        telefono = "5523456789",
+                        usuario = "padre1",
+                        matriculasAlumnos = listOf("2026001"),
+                        pendienteSync = marcaPendiente
+                    ),
+                    TutorEntidad(
+                        correo = "ana.ruiz@correo.com",
+                        nombres = "Ana",
+                        apellidoMaterno = "Pérez",
+                        apellidoPaterno = "Ruiz",
+                        telefono = "5534567890",
+                        usuario = "padre2",
+                        matriculasAlumnos = listOf("2026002"),
+                        pendienteSync = marcaPendiente
                     )
                 )
             )
@@ -138,11 +205,51 @@ abstract class SeguimientoDatabase : RoomDatabase() {
                 listOf(
                     GrupoEntidad(
                         grupo = "3A",
-                        profesores = listOf("Laura Ramírez Gómez")
+                        profesores = listOf("Laura Ramírez Gómez"),
+                        pendienteSync = marcaPendiente
                     ),
                     GrupoEntidad(
                         grupo = "4B",
-                        profesores = listOf("Laura Ramírez Gómez")
+                        profesores = listOf("Laura Ramírez Gómez"),
+                        pendienteSync = marcaPendiente
+                    )
+                )
+            )
+
+            db.operacionProfesorDao().insertarAsistencias(
+                listOf(
+                    AsistenciaEntidad(
+                        grupo = "3A",
+                        fecha = "25/11/2026",
+                        matriculaAlumno = "2026001",
+                        estado = "PRESENTE",
+                        pendienteSync = marcaPendiente
+                    ),
+                    AsistenciaEntidad(
+                        grupo = "4B",
+                        fecha = "25/11/2026",
+                        matriculaAlumno = "2026002",
+                        estado = "PRESENTE",
+                        pendienteSync = marcaPendiente
+                    )
+                )
+            )
+
+            db.operacionProfesorDao().insertarCalificaciones(
+                listOf(
+                    CalificacionEntidad(
+                        grupo = "3A",
+                        parcial = "Parcial 1",
+                        matriculaAlumno = "2026001",
+                        nota = "9.5",
+                        pendienteSync = marcaPendiente
+                    ),
+                    CalificacionEntidad(
+                        grupo = "4B",
+                        parcial = "Parcial 1",
+                        matriculaAlumno = "2026002",
+                        nota = "9.0",
+                        pendienteSync = marcaPendiente
                     )
                 )
             )
@@ -152,7 +259,8 @@ abstract class SeguimientoDatabase : RoomDatabase() {
                     titulo = "Entrega de boletas y seguimiento del 1er parcial",
                     grupo = "Grupo 3A",
                     fechaHora = "28/11/2026 · 08:30 hrs",
-                    aula = "Salón 12"
+                    aula = "Salón 12",
+                    pendienteSync = marcaPendiente
                 )
             )
 
@@ -161,9 +269,15 @@ abstract class SeguimientoDatabase : RoomDatabase() {
                     tutor = "Carlos Mendoza",
                     alumno = "Sofía López Mendoza (3A)",
                     motivo = "Revisión de avance en matemáticas",
-                    horarioSolicitado = "Jueves 26/11 · 13:30 hrs"
+                    horarioSolicitado = "Jueves 26/11 · 13:30 hrs",
+                    estado = "Pendiente",
+                    pendienteSync = marcaPendiente
                 )
             )
+
+            if (subirAFirestore) {
+                subirInstanciaAFirestore(db)
+            }
         }
     }
 }

@@ -12,7 +12,16 @@ interface UsuarioDao {
     fun observarUsuarios(): Flow<List<UsuarioEntidad>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertar(usuario: UsuarioEntidad)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarTodos(usuarios: List<UsuarioEntidad>)
+
+    @Query("SELECT * FROM usuarios WHERE pendienteSync = 1")
+    suspend fun obtenerPendientes(): List<UsuarioEntidad>
+
+    @Query("UPDATE usuarios SET pendienteSync = 0 WHERE usuario = :usuario")
+    suspend fun marcarSincronizado(usuario: String)
 }
 
 @Dao
@@ -49,6 +58,24 @@ interface ProfesorDao {
 }
 
 @Dao
+interface TutorDao {
+    @Query("SELECT * FROM tutores ORDER BY apellidoPaterno, nombres")
+    fun observarTutores(): Flow<List<TutorEntidad>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertar(tutor: TutorEntidad)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertarTodos(tutores: List<TutorEntidad>)
+
+    @Query("SELECT * FROM tutores WHERE pendienteSync = 1")
+    suspend fun obtenerPendientes(): List<TutorEntidad>
+
+    @Query("UPDATE tutores SET pendienteSync = 0 WHERE correo = :correo")
+    suspend fun marcarSincronizado(correo: String)
+}
+
+@Dao
 interface GrupoDao {
     @Query("SELECT * FROM grupos ORDER BY grupo")
     fun observarGrupos(): Flow<List<GrupoEntidad>>
@@ -74,26 +101,38 @@ interface OperacionProfesorDao {
     @Query("SELECT * FROM calificaciones WHERE grupo = :grupo AND parcial = :parcial")
     suspend fun obtenerCalificaciones(grupo: String, parcial: String): List<CalificacionEntidad>
 
-    @Insert
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarReporte(reporte: ReporteActividadEntidad)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertarReportes(reportes: List<ReporteActividadEntidad>)
 
     @Query("SELECT * FROM reportes_actividad ORDER BY fechaRegistro DESC")
     fun observarReportes(): Flow<List<ReporteActividadEntidad>>
 
-    @Insert
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarRecado(recado: RecadoGrupalEntidad)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertarRecados(recados: List<RecadoGrupalEntidad>)
 
     @Query("SELECT * FROM recados_grupales ORDER BY fechaEnvio DESC")
     fun observarRecados(): Flow<List<RecadoGrupalEntidad>>
 
-    @Insert
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarJunta(junta: JuntaTutorEntidad)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertarJuntas(juntas: List<JuntaTutorEntidad>)
 
     @Query("SELECT * FROM juntas_tutores ORDER BY id DESC")
     fun observarJuntas(): Flow<List<JuntaTutorEntidad>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCita(cita: CitaTutorEntidad)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertarCitas(citas: List<CitaTutorEntidad>)
 
     @Query("SELECT * FROM citas_tutores ORDER BY id DESC")
     fun observarCitas(): Flow<List<CitaTutorEntidad>>

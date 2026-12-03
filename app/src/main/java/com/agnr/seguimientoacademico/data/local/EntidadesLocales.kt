@@ -1,6 +1,7 @@
 package com.agnr.seguimientoacademico.data.local
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.agnr.seguimientoacademico.RolUsuario
 
@@ -42,6 +43,19 @@ data class ProfesorEntidad(
     val pendienteSync: Boolean = false
 )
 
+@Entity(tableName = "tutores")
+data class TutorEntidad(
+    @PrimaryKey val correo: String,
+    val nombres: String,
+    val apellidoMaterno: String,
+    val apellidoPaterno: String,
+    val telefono: String,
+    val usuario: String,
+    val matriculasAlumnos: List<String> = emptyList(),
+    val ultimaActualizacion: Long = System.currentTimeMillis(),
+    val pendienteSync: Boolean = false
+)
+
 @Entity(tableName = "grupos")
 data class GrupoEntidad(
     @PrimaryKey val grupo: String,
@@ -50,7 +64,10 @@ data class GrupoEntidad(
     val pendienteSync: Boolean = false
 )
 
-@Entity(tableName = "asistencias")
+@Entity(
+    tableName = "asistencias",
+    indices = [Index(value = ["grupo", "fecha", "matriculaAlumno"], unique = true)]
+)
 data class AsistenciaEntidad(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val grupo: String,
@@ -61,7 +78,10 @@ data class AsistenciaEntidad(
     val pendienteSync: Boolean = true
 )
 
-@Entity(tableName = "calificaciones")
+@Entity(
+    tableName = "calificaciones",
+    indices = [Index(value = ["grupo", "parcial", "matriculaAlumno"], unique = true)]
+)
 data class CalificacionEntidad(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val grupo: String,

@@ -12,6 +12,7 @@ import com.agnr.seguimientoacademico.data.local.ProfesorEntidad
 import com.agnr.seguimientoacademico.data.local.RecadoGrupalEntidad
 import com.agnr.seguimientoacademico.data.local.ReporteActividadEntidad
 import com.agnr.seguimientoacademico.data.local.SeguimientoDatabase
+import com.agnr.seguimientoacademico.data.local.TutorEntidad
 import com.agnr.seguimientoacademico.data.local.UsuarioEntidad
 import com.agnr.seguimientoacademico.data.remote.FirestoreDataSource
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,7 @@ class SeguimientoRepository(
     private val usuarioDao = db.usuarioDao()
     private val alumnoDao = db.alumnoDao()
     private val profesorDao = db.profesorDao()
+    private val tutorDao = db.tutorDao()
     private val grupoDao = db.grupoDao()
     private val operacionDao = db.operacionProfesorDao()
 
@@ -41,40 +43,93 @@ class SeguimientoRepository(
             usuarioDao.autenticar(usuario, contrasena)
         }
 
-    // --- SUBIDA INICIAL DE TODO LO LOCAL A FIRESTORE ---
+    suspend fun guardarUsuario(usuario: UsuarioEntidad): Boolean =
+        withContext(Dispatchers.IO) {
+            if (usuario.usuario.isBlank()) return@withContext false
+
+            val local = usuario.copy(
+                ultimaActualizacion = System.currentTimeMillis(),
+                pendienteSync = true
+            )
+            usuarioDao.insertar(local)
+
+            return@withContext try {
+                remote.upsertDocumento("usuarios", local.usuario, local.aMapa())
+                usuarioDao.insertar(local.copy(pendienteSync = false))
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "Usuario ${local.usuario} guardado localmente pendiente de sync", e)
+                false
+            }
+        }
+
+    suspend fun sincronizarUsuarios(): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val actuales = usuarioDao.observarUsuarios().first()
+                val pendientes = actuales.filter { it.pendienteSync }
+                val idsPendientes = pendientes.map { it.usuario }.toSet()
+
+                for (pendiente in pendientes) {
+                    remote.upsertDocumento("usuarios", pendiente.usuario, pendiente.aMapa())
+                    usuarioDao.insertar(pendiente.copy(pendienteSync = false))
+                }
+
+                val remotos = remote.obtenerDocumentos("usuarios")
+                    .mapNotNull { (id, data) -> data.aUsuarioEntidad(id) }
+                    .filterNot { it.usuario in idsPendientes }
+
+                if (remotos.isNotEmpty()) {
+                    usuarioDao.insertarTodos(remotos)
+                }
+            }.onFailure { error ->
+                Log.e(TAG, "Error en sincronizarUsuarios()", error)
+            }
+        }
+
+    // --- SUBIDA DE PENDIENTES / DATOS LOCALES A FIRESTORE ---
     suspend fun subirDatosActualesAFirestore(): Result<Unit> =
         withContext(Dispatchers.IO) {
             Log.d(TAG, "Iniciando subirDatosActualesAFirestore()")
             runCatching {
-                val alumnosActuales = alumnoDao.observarAlumnos().first()
-                Log.d(TAG, "Alumnos locales encontrados: \${alumnosActuales.size}")
-                for (alumno in alumnosActuales) {
+                val alumnosPendientes = alumnoDao.observarAlumnos().first().filter { it.pendienteSync }
+                Log.d(TAG, "Alumnos pendientes encontrados: ${alumnosPendientes.size}")
+                for (alumno in alumnosPendientes) {
                     remote.upsertDocumento("alumnos", alumno.matricula, alumno.aMapa())
                     alumnoDao.insertar(alumno.copy(pendienteSync = false))
-                    Log.d(TAG, "Subido alumno \${alumno.matricula}")
+                    Log.d(TAG, "Subido alumno ${alumno.matricula}")
                 }
 
-                val profesoresActuales = profesorDao.observarProfesores().first()
-                Log.d(TAG, "Profesores locales encontrados: \${profesoresActuales.size}")
-                for (profesor in profesoresActuales) {
+                val profesoresPendientes = profesorDao.obtenerPendientes()
+                Log.d(TAG, "Profesores pendientes encontrados: ${profesoresPendientes.size}")
+                for (profesor in profesoresPendientes) {
                     remote.upsertDocumento("profesores", profesor.numeroEmpleado, profesor.aMapa())
                     profesorDao.marcarSincronizado(profesor.numeroEmpleado)
-                    Log.d(TAG, "Subido profesor \${profesor.numeroEmpleado}")
+                    Log.d(TAG, "Subido profesor ${profesor.numeroEmpleado}")
                 }
 
-                val gruposActuales = grupoDao.observarGrupos().first()
-                Log.d(TAG, "Grupos locales encontrados: \${gruposActuales.size}")
-                for (grupo in gruposActuales) {
+                val tutoresPendientes = tutorDao.obtenerPendientes()
+                Log.d(TAG, "Tutores pendientes encontrados: ${tutoresPendientes.size}")
+                for (tutor in tutoresPendientes) {
+                    remote.upsertDocumento("tutores", tutor.correo, tutor.aMapa())
+                    tutorDao.marcarSincronizado(tutor.correo)
+                    Log.d(TAG, "Subido tutor ${tutor.correo}")
+                }
+
+                val gruposPendientes = grupoDao.observarGrupos().first().filter { it.pendienteSync }
+                Log.d(TAG, "Grupos pendientes encontrados: ${gruposPendientes.size}")
+                for (grupo in gruposPendientes) {
                     remote.upsertDocumento("grupos", grupo.grupo, grupo.aMapa())
                     grupoDao.insertar(grupo.copy(pendienteSync = false))
-                    Log.d(TAG, "Subido grupo \${grupo.grupo}")
+                    Log.d(TAG, "Subido grupo ${grupo.grupo}")
                 }
 
-                val usuariosActuales = usuarioDao.observarUsuarios().first()
-                Log.d(TAG, "Usuarios locales encontrados: \${usuariosActuales.size}")
-                for (usuario in usuariosActuales) {
+                val usuariosPendientes = usuarioDao.observarUsuarios().first().filter { it.pendienteSync }
+                Log.d(TAG, "Usuarios pendientes encontrados: ${usuariosPendientes.size}")
+                for (usuario in usuariosPendientes) {
                     remote.upsertDocumento("usuarios", usuario.usuario, usuario.aMapa())
-                    Log.d(TAG, "Subido usuario \${usuario.usuario}")
+                    usuarioDao.insertar(usuario.copy(pendienteSync = false))
+                    Log.d(TAG, "Subido usuario ${usuario.usuario}")
                 }
 
                 Log.d(TAG, "Finalizó subirDatosActualesAFirestore() correctamente")
@@ -108,11 +163,23 @@ class SeguimientoRepository(
 
     suspend fun sincronizarAlumnos(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            val pendientes = alumnoDao.observarAlumnos().first().filter { it.pendienteSync }
+            val idsPendientes = pendientes.map { it.matricula }.toSet()
+
+            for (pendiente in pendientes) {
+                remote.upsertDocumento("alumnos", pendiente.matricula, pendiente.aMapa())
+                alumnoDao.insertar(pendiente.copy(pendienteSync = false))
+            }
+
             val remotos = remote.obtenerDocumentos("alumnos")
                 .mapNotNull { (id, data) -> data.aAlumnoEntidad(id) }
+                .filterNot { it.matricula in idsPendientes }
+
             if (remotos.isNotEmpty()) {
                 alumnoDao.insertarTodos(remotos)
             }
+        }.onFailure { error ->
+            Log.e(TAG, "Error en sincronizarAlumnos()", error)
         }
     }
 
@@ -152,6 +219,53 @@ class SeguimientoRepository(
             if (remotos.isNotEmpty()) {
                 profesorDao.insertarTodos(remotos)
             }
+        }.onFailure { error ->
+            Log.e(TAG, "Error en sincronizarProfesores()", error)
+        }
+    }
+
+    // --- TUTORES ---
+    fun observarTutores(): Flow<List<TutorEntidad>> = tutorDao.observarTutores()
+
+    suspend fun guardarTutor(tutor: TutorEntidad): Boolean = withContext(Dispatchers.IO) {
+        val idDoc = tutor.correo.trim().ifBlank { tutor.usuario.trim() }
+        if (idDoc.isBlank()) return@withContext false
+
+        val local = tutor.copy(
+            correo = idDoc,
+            ultimaActualizacion = System.currentTimeMillis(),
+            pendienteSync = true
+        )
+        tutorDao.insertar(local)
+
+        return@withContext try {
+            remote.upsertDocumento("tutores", local.correo, local.aMapa())
+            tutorDao.marcarSincronizado(local.correo)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun sincronizarTutores(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val pendientes = tutorDao.obtenerPendientes()
+            val idsPendientes = pendientes.map { it.correo }.toSet()
+
+            for (pendiente in pendientes) {
+                remote.upsertDocumento("tutores", pendiente.correo, pendiente.aMapa())
+                tutorDao.marcarSincronizado(pendiente.correo)
+            }
+
+            val remotos = remote.obtenerDocumentos("tutores")
+                .mapNotNull { (id, data) -> data.aTutorEntidad(id) }
+                .filterNot { it.correo in idsPendientes }
+
+            if (remotos.isNotEmpty()) {
+                tutorDao.insertarTodos(remotos)
+            }
+        }.onFailure { error ->
+            Log.e(TAG, "Error en sincronizarTutores()", error)
         }
     }
 
@@ -176,11 +290,23 @@ class SeguimientoRepository(
 
     suspend fun sincronizarGrupos(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            val pendientes = grupoDao.observarGrupos().first().filter { it.pendienteSync }
+            val idsPendientes = pendientes.map { it.grupo }.toSet()
+
+            for (pendiente in pendientes) {
+                remote.upsertDocumento("grupos", pendiente.grupo, pendiente.aMapa())
+                grupoDao.insertar(pendiente.copy(pendienteSync = false))
+            }
+
             val remotos = remote.obtenerDocumentos("grupos")
                 .mapNotNull { (id, data) -> data.aGrupoEntidad(id) }
+                .filterNot { it.grupo in idsPendientes }
+
             if (remotos.isNotEmpty()) {
                 grupoDao.insertarTodos(remotos)
             }
+        }.onFailure { error ->
+            Log.e(TAG, "Error en sincronizarGrupos()", error)
         }
     }
 
@@ -189,8 +315,11 @@ class SeguimientoRepository(
         withContext(Dispatchers.IO) {
             operacionDao.obtenerAsistencias(grupo, fecha)
         }
+
     suspend fun obtenerAsistenciasPorGrupo(grupo: String): List<AsistenciaEntidad> =
-        operacionDao.obtenerAsistenciasPorGrupo(grupo)
+        withContext(Dispatchers.IO) {
+            operacionDao.obtenerAsistenciasPorGrupo(grupo)
+        }
 
     suspend fun guardarAsistencias(registros: List<AsistenciaEntidad>): Boolean =
         withContext(Dispatchers.IO) {
@@ -203,7 +332,7 @@ class SeguimientoRepository(
 
             return@withContext try {
                 for (item in locales) {
-                    val docId = "\${item.grupo}_${item.fecha}_${item.matriculaAlumno}"
+                    val docId = "${item.grupo}_${item.fecha}_${item.matriculaAlumno}"
                     remote.upsertDocumento("asistencias", docId, item.aMapa())
                 }
                 operacionDao.insertarAsistencias(locales.map { it.copy(pendienteSync = false) })
@@ -217,6 +346,7 @@ class SeguimientoRepository(
         withContext(Dispatchers.IO) {
             operacionDao.obtenerCalificaciones(grupo, parcial)
         }
+
     suspend fun obtenerCalificacionesPorGrupo(grupo: String): List<CalificacionEntidad> =
         withContext(Dispatchers.IO) {
             operacionDao.obtenerCalificacionesPorGrupo(grupo)
@@ -233,7 +363,7 @@ class SeguimientoRepository(
 
             return@withContext try {
                 for (item in locales) {
-                    val docId = "\${item.grupo}_${item.parcial}_${item.matriculaAlumno}"
+                    val docId = "${item.grupo}_${item.parcial}_${item.matriculaAlumno}"
                     remote.upsertDocumento("calificaciones", docId, item.aMapa())
                 }
                 operacionDao.insertarCalificaciones(locales.map { it.copy(pendienteSync = false) })
@@ -317,11 +447,28 @@ class SeguimientoRepository(
 
     private fun UsuarioEntidad.aMapa(): Map<String, Any> = mapOf(
         "usuario" to usuario,
+        "contrasena" to contrasena,
         "rol" to rol.name,
         "nombre" to nombre,
         "puesto" to puesto,
         "ultimaActualizacion" to ultimaActualizacion
     )
+
+    private fun Map<String, Any>.aUsuarioEntidad(docId: String): UsuarioEntidad? {
+        val nombreUsuario = (this["usuario"] as? String)?.ifBlank { null } ?: docId
+        if (nombreUsuario.isBlank()) return null
+        val rol = parseRol(this["rol"])
+        return UsuarioEntidad(
+            usuario = nombreUsuario,
+            contrasena = this["contrasena"] as? String ?: "",
+            rol = rol,
+            nombre = this["nombre"] as? String ?: "",
+            puesto = this["puesto"] as? String ?: "",
+            ultimaActualizacion = (this["ultimaActualizacion"] as? Number)?.toLong()
+                ?: System.currentTimeMillis(),
+            pendienteSync = false
+        )
+    }
 
     private fun AlumnoEntidad.aMapa(): Map<String, Any> = mapOf(
         "matricula" to matricula,
@@ -375,6 +522,42 @@ class SeguimientoRepository(
             telefono = this["telefono"] as? String ?: "",
             materias = this["materias"] as? String ?: "",
             activo = this["activo"] as? Boolean ?: true,
+            ultimaActualizacion = (this["ultimaActualizacion"] as? Number)?.toLong()
+                ?: System.currentTimeMillis(),
+            pendienteSync = false
+        )
+    }
+
+    private fun TutorEntidad.aMapa(): Map<String, Any> = mapOf(
+        "correo" to correo,
+        "nombres" to nombres,
+        "apellidoMaterno" to apellidoMaterno,
+        "apellidoPaterno" to apellidoPaterno,
+        "telefono" to telefono,
+        "usuario" to usuario,
+        "matriculasAlumnos" to matriculasAlumnos,
+        "ultimaActualizacion" to ultimaActualizacion
+    )
+
+    private fun Map<String, Any>.aTutorEntidad(docId: String): TutorEntidad? {
+        val correoDoc = (this["correo"] as? String)?.ifBlank { null } ?: docId
+        val nombresDoc = this["nombres"] as? String ?: ""
+        val usuarioDoc = this["usuario"] as? String ?: correoDoc
+        if (correoDoc.isBlank() && nombresDoc.isBlank() && usuarioDoc.isBlank()) return null
+
+        @Suppress("UNCHECKED_CAST")
+        val matriculas = (this["matriculasAlumnos"] as? List<*>)
+            ?.filterIsInstance<String>()
+            .orEmpty()
+
+        return TutorEntidad(
+            correo = correoDoc,
+            nombres = nombresDoc,
+            apellidoMaterno = this["apellidoMaterno"] as? String ?: "",
+            apellidoPaterno = this["apellidoPaterno"] as? String ?: "",
+            telefono = this["telefono"] as? String ?: "",
+            usuario = usuarioDoc,
+            matriculasAlumnos = matriculas,
             ultimaActualizacion = (this["ultimaActualizacion"] as? Number)?.toLong()
                 ?: System.currentTimeMillis(),
             pendienteSync = false
@@ -448,7 +631,6 @@ class SeguimientoRepository(
         "estado" to estado
     )
 
-    @Suppress("unused")
     private fun parseRol(valor: Any?): RolUsuario =
         RolUsuario.entries.firstOrNull { it.name.equals(valor?.toString(), ignoreCase = true) }
             ?: RolUsuario.entries.first()

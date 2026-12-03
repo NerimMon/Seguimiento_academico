@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun Pantalla4RegistrarProfesor(
     onGuardarProfesor: suspend (ProfesorLocal) -> Unit = {},
+    onRegistrarUsuarioLocal: suspend (UsuarioLocal) -> Unit = {},
     onAbrirMenu: () -> Unit = {},
     onRegresar: () -> Unit = {},
     onRegistrarClick: () -> Unit = {}
@@ -52,6 +53,7 @@ fun Pantalla4RegistrarProfesor(
     var telefono by remember { mutableStateOf("") }
     var numeroEmpleado by remember { mutableStateOf("") }
     var materias by remember { mutableStateOf("") }
+    var clave by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -91,29 +93,61 @@ fun Pantalla4RegistrarProfesor(
         )
 
         CampoEtiquetadoLocal("Nombre(s):", nombres) { nombres = it }
-        CampoEtiquetadoLocal("Apellido Materno:", apellidoMaterno) { apellidoMaterno = it }
         CampoEtiquetadoLocal("Apellido Paterno:", apellidoPaterno) { apellidoPaterno = it }
+        CampoEtiquetadoLocal("Apellido Materno:", apellidoMaterno) { apellidoMaterno = it }
         CampoEtiquetadoLocal("Correo:", correo) { correo = it }
         CampoEtiquetadoLocal("Telefono:", telefono) { telefono = it }
         CampoEtiquetadoLocal("Numero de empleado:", numeroEmpleado) { numeroEmpleado = it }
         CampoEtiquetadoLocal("Materias:", materias) { materias = it }
+        CampoEtiquetadoLocal("Clave:", clave) { clave = it }
 
         Spacer(modifier = Modifier.height(24.dp))
         Button(
             onClick = {
                 scope.launch {
-                    if (nombres.isNotBlank() || numeroEmpleado.isNotBlank()) {
-                        onGuardarProfesor(
-                            ProfesorLocal(
-                                nombres = nombres.trim(),
-                                apellidoMaterno = apellidoMaterno.trim(),
-                                apellidoPaterno = apellidoPaterno.trim(),
-                                correo = correo.trim(),
-                                telefono = telefono.trim(),
-                                numeroEmpleado = numeroEmpleado.trim(),
-                                materias = materias.trim()
-                            )
+                    val nombresLimpios = nombres.trim()
+                    val apPaternoLimpio = apellidoPaterno.trim()
+                    val apMaternoLimpio = apellidoMaterno.trim()
+                    val correoLimpio = correo.trim()
+                    val telefonoLimpio = telefono.trim()
+                    val numEmpleadoLimpio = numeroEmpleado.trim()
+                    val materiasLimpias = materias.trim()
+                    val claveLimpia = clave.trim()
+
+                    if (nombresLimpios.isNotBlank() || numEmpleadoLimpio.isNotBlank()) {
+                        val profesor = ProfesorLocal(
+                            nombres = nombresLimpios,
+                            apellidoMaterno = apMaternoLimpio,
+                            apellidoPaterno = apPaternoLimpio,
+                            correo = correoLimpio,
+                            telefono = telefonoLimpio,
+                            numeroEmpleado = numEmpleadoLimpio,
+                            materias = materiasLimpias
                         )
+                        onGuardarProfesor(profesor)
+
+                        val nombreCompleto = listOf(nombresLimpios, apPaternoLimpio, apMaternoLimpio)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" ")
+                            .ifBlank { numEmpleadoLimpio }
+
+                        val usuarioLogin = correoLimpio
+                            .substringBefore("@")
+                            .trim()
+                            .ifBlank { numEmpleadoLimpio }
+
+                        val usuarioPreparado = UsuarioLocal(
+                            usuario = usuarioLogin,
+                            contrasena = claveLimpia,
+                            rol = RolUsuario.MAESTRO,
+                            nombre = nombreCompleto,
+                            puesto = if (materiasLimpias.isNotBlank()) {
+                                "Maestro - $materiasLimpias"
+                            } else {
+                                "Maestro"
+                            }
+                        )
+                        onRegistrarUsuarioLocal(usuarioPreparado)
                     }
                     onRegistrarClick()
                 }
@@ -139,7 +173,7 @@ fun Pantalla4RegistrarProfesor(
 internal fun CampoEtiquetadoLocal(
     etiqueta: String,
     valor: String,
-    placeholderTexto: String = "Input",
+    placeholderTexto: String = "",
     onValueChange: (String) -> Unit
 ) {
     Spacer(modifier = Modifier.height(14.dp))

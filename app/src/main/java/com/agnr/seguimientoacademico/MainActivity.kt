@@ -19,6 +19,8 @@ import com.agnr.seguimientoacademico.data.local.CalificacionEntidad
 import com.agnr.seguimientoacademico.data.local.GrupoEntidad
 import com.agnr.seguimientoacademico.data.local.ProfesorEntidad
 import com.agnr.seguimientoacademico.data.local.SeguimientoDatabase
+import com.agnr.seguimientoacademico.data.local.TutorEntidad
+import com.agnr.seguimientoacademico.data.local.UsuarioEntidad
 import com.agnr.seguimientoacademico.data.repository.SeguimientoRepository
 import com.agnr.seguimientoacademico.profesores.EstadoAsistencia
 import com.agnr.seguimientoacademico.profesores.GrupoProfesor
@@ -37,6 +39,7 @@ import com.agnr.seguimientoacademico.tutores.PantallaTutorCalificaciones
 import com.agnr.seguimientoacademico.tutores.PantallaTutorReportes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,9 +49,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             AppSeguimientoAcademico(
+                db = db,
                 repositorio = repositorio,
                 onDispararSubidaInicial = {
                     lifecycleScope.launch(Dispatchers.IO) {
+                        SeguimientoDatabase.asegurarDatosIniciales(db, subirAFirestore = false)
                         repositorio.subirDatosActualesAFirestore()
                     }
                 }
@@ -59,6 +64,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppSeguimientoAcademico(
+    db: SeguimientoDatabase,
     repositorio: SeguimientoRepository,
     onDispararSubidaInicial: () -> Unit
 ) {
@@ -85,18 +91,39 @@ private fun AppSeguimientoAcademico(
     val reportesRoom by repositorio.observarReportes().collectAsState(initial = emptyList())
     val recadosRoom by repositorio.observarRecados().collectAsState(initial = emptyList())
 
-    LaunchedEffect(usuarioActual?.usuario) {
-        if (usuarioActual != null && !subidaInicialEjecutada) {
-            subidaInicialEjecutada = true
-            onDispararSubidaInicial()
+    // Asegura datos locales y sincroniza usuarios al estar en LOGIN
+    LaunchedEffect(rutaActual) {
+        if (rutaActual == RutaPantalla.LOGIN) {
+            try {
+                withContext(Dispatchers.IO) {
+                    SeguimientoDatabase.asegurarDatosIniciales(db, subirAFirestore = false)
+                    repositorio.sincronizarUsuarios()
+                }
+            } catch (_: Exception) {
+                // Continúa con la caché local de Room si no hay red
+            }
         }
     }
 
-    LaunchedEffect(usuarioActual?.rol, rutaActual, rutaProfesor) {
+    // Sincroniza colecciones y dispara subida de pendientes al iniciar sesión
+    LaunchedEffect(usuarioActual?.usuario) {
         if (usuarioActual != null) {
-            repositorio.sincronizarProfesores()
-            repositorio.sincronizarAlumnos()
-            repositorio.sincronizarGrupos()
+            try {
+                withContext(Dispatchers.IO) {
+                    repositorio.sincronizarUsuarios()
+                    repositorio.sincronizarProfesores()
+                    repositorio.sincronizarAlumnos()
+                    repositorio.sincronizarTutores()
+                    repositorio.sincronizarGrupos()
+                }
+            } catch (_: Exception) {
+                // Continúa operando con la caché local de Room si no hay red
+            }
+
+            if (!subidaInicialEjecutada) {
+                subidaInicialEjecutada = true
+                onDispararSubidaInicial()
+            }
         }
     }
 
@@ -182,7 +209,10 @@ private fun AppSeguimientoAcademico(
     if (rutaActual == RutaPantalla.LOGIN) {
         Pantalla1Login(
             onAutenticar = { usuarioIngresado, contrasenaIngresada ->
-                val entidad = repositorio.autenticarUsuario(usuarioIngresado, contrasenaIngresada)
+                val entidad = repositorio.autenticarUsuario(
+                    usuarioIngresado.trim(),
+                    contrasenaIngresada.trim()
+                )
                 entidad?.let {
                     UsuarioLocal(
                         usuario = it.usuario,
@@ -197,11 +227,7 @@ private fun AppSeguimientoAcademico(
                 usuarioActual = usuario
                 rutaTutor = RutaTutor.INICIO
                 rutaProfesor = RutaProfesor.INICIO
-                rutaActual = when (usuario.rol) {
-                    RolUsuario.DIRECTOR -> RutaPantalla.MENU
-                    RolUsuario.PADRE_DE_FAMILIA -> RutaPantalla.MENU
-                    RolUsuario.MAESTRO -> RutaPantalla.MENU
-                }
+                rutaActual = RutaPantalla.MENU
             }
         )
     } else {
@@ -429,11 +455,53 @@ private fun AppSeguimientoAcademico(
                                     )
                                 )
                             },
+                            onRegistrarUsuarioLocal = { usuarioPrep ->
+                                if (usuarioPrep.usuario.isNotBlank()) {
+                                    repositorio.guardarUsuario(
+                                        UsuarioEntidad(
+                                            usuario = usuarioPrep.usuario,
+                                            contrasena = usuarioPrep.contrasena,
+                                            rol = usuarioPrep.rol,
+                                            nombre = usuarioPrep.nombre,
+                                            puesto = usuarioPrep.puesto,
+                                            pendienteSync = true
+                                        )
+                                    )
+                                }
+                            },
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaActual = RutaPantalla.MENU },
                             onRegistrarClick = { rutaActual = RutaPantalla.MENU }
                         )
                         RutaPantalla.REGISTRAR_TUTOR -> Pantalla5RegistrarTutor(
+                            onGuardarTutor = { tutorPrep ->
+                                repositorio.guardarTutor(
+                                    TutorEntidad(
+                                        correo = tutorPrep.correo,
+                                        nombres = tutorPrep.nombres,
+                                        apellidoMaterno = tutorPrep.apellidoMaterno,
+                                        apellidoPaterno = tutorPrep.apellidoPaterno,
+                                        telefono = tutorPrep.telefono,
+                                        usuario = tutorPrep.usuario,
+                                        matriculasAlumnos = tutorPrep.matriculasAlumnos,
+                                        pendienteSync = true
+                                    )
+                                )
+                            },
+                            onRegistrarUsuarioLocal = { usuarioPrep ->
+                                if (usuarioPrep.usuario.isNotBlank()) {
+                                    repositorio.guardarUsuario(
+                                        UsuarioEntidad(
+                                            usuario = usuarioPrep.usuario,
+                                            contrasena = usuarioPrep.contrasena,
+                                            rol = usuarioPrep.rol,
+                                            nombre = usuarioPrep.nombre,
+                                            puesto = usuarioPrep.puesto,
+                                            pendienteSync = true
+                                        )
+                                    )
+                                }
+                            },
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaActual = RutaPantalla.MENU },
                             onRegistrarClick = { rutaActual = RutaPantalla.MENU }
