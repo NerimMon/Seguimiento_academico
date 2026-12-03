@@ -217,6 +217,10 @@ class SeguimientoRepository(
         withContext(Dispatchers.IO) {
             operacionDao.obtenerCalificaciones(grupo, parcial)
         }
+    suspend fun obtenerCalificacionesPorGrupo(grupo: String): List<CalificacionEntidad> =
+        withContext(Dispatchers.IO) {
+            operacionDao.obtenerCalificacionesPorGrupo(grupo)
+        }
 
     suspend fun guardarCalificaciones(registros: List<CalificacionEntidad>): Boolean =
         withContext(Dispatchers.IO) {

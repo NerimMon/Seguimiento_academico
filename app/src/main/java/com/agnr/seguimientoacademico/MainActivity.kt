@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
@@ -31,6 +32,9 @@ import com.agnr.seguimientoacademico.profesores.PantallaProfesorRecadoGrupal
 import com.agnr.seguimientoacademico.profesores.PantallaProfesorReporteActividad
 import com.agnr.seguimientoacademico.profesores.RegistroAsistenciaHistorial
 import com.agnr.seguimientoacademico.profesores.RutaProfesor
+import com.agnr.seguimientoacademico.tutores.PantallaTutorAnuncios
+import com.agnr.seguimientoacademico.tutores.PantallaTutorCalificaciones
+import com.agnr.seguimientoacademico.tutores.PantallaTutorReportes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -78,6 +82,8 @@ private fun AppSeguimientoAcademico(
     val alumnosRoom by repositorio.observarAlumnos().collectAsState(initial = emptyList())
     val profesoresRoom by repositorio.observarProfesores().collectAsState(initial = emptyList())
     val gruposRoom by repositorio.observarGrupos().collectAsState(initial = emptyList())
+    val reportesRoom by repositorio.observarReportes().collectAsState(initial = emptyList())
+    val recadosRoom by repositorio.observarRecados().collectAsState(initial = emptyList())
 
     LaunchedEffect(usuarioActual?.usuario) {
         if (usuarioActual != null && !subidaInicialEjecutada) {
@@ -248,17 +254,42 @@ private fun AppSeguimientoAcademico(
                             onRegresar = { rutaTutor = RutaTutor.DETALLE_PROFESOR }
                         )
                         RutaTutor.REPORTES -> PantallaTutorReportes(
+                            usuario = usuarioActual,
+                            alumnos = listaAlumnos,
+                            reportes = reportesRoom,
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaTutor = RutaTutor.INICIO }
                         )
                         RutaTutor.ANUNCIOS -> PantallaTutorAnuncios(
+                            recados = recadosRoom,
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaTutor = RutaTutor.INICIO }
                         )
-                        RutaTutor.CALIFICACIONES -> PantallaTutorCalificaciones(
-                            onAbrirMenu = abrirMenu,
-                            onRegresar = { rutaTutor = RutaTutor.INICIO }
-                        )
+                        RutaTutor.CALIFICACIONES -> {
+                            val alumnoTutor = listaAlumnos.firstOrNull {
+                                usuarioActual?.usuario?.isNotBlank() == true &&
+                                        it.correoTutor.contains(usuarioActual!!.usuario, ignoreCase = true)
+                            } ?: listaAlumnos.firstOrNull()
+
+                            val grupoCalificaciones = alumnoTutor?.grado?.takeIf { it.isNotBlank() }
+                                ?: listaGrupos.firstOrNull()?.grupo
+                                ?: "3A"
+
+                            val calificacionesGrupo by produceState(
+                                initialValue = emptyList<CalificacionEntidad>(),
+                                grupoCalificaciones
+                            ) {
+                                value = repositorio.obtenerCalificacionesPorGrupo(grupoCalificaciones)
+                            }
+
+                            PantallaTutorCalificaciones(
+                                usuario = usuarioActual,
+                                alumnos = listaAlumnos,
+                                calificaciones = calificacionesGrupo,
+                                onAbrirMenu = abrirMenu,
+                                onRegresar = { rutaTutor = RutaTutor.INICIO }
+                            )
+                        }
                     }
                 }
 
