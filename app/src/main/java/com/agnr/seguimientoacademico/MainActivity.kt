@@ -11,14 +11,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.agnr.seguimientoacademico.data.local.AlumnoEntidad
 import com.agnr.seguimientoacademico.data.local.AsistenciaEntidad
+import com.agnr.seguimientoacademico.data.local.AvisoGeneralEntidad
 import com.agnr.seguimientoacademico.data.local.CalificacionEntidad
+import com.agnr.seguimientoacademico.data.local.CitaTutorEntidad
 import com.agnr.seguimientoacademico.data.local.GrupoEntidad
 import com.agnr.seguimientoacademico.data.local.ProfesorEntidad
+import com.agnr.seguimientoacademico.data.local.RecadoGrupalEntidad
+import com.agnr.seguimientoacademico.data.local.ReporteActividadEntidad
 import com.agnr.seguimientoacademico.data.local.SeguimientoDatabase
+import com.agnr.seguimientoacademico.data.local.TutorEntidad
+import com.agnr.seguimientoacademico.data.local.UsuarioEntidad
 import com.agnr.seguimientoacademico.data.repository.SeguimientoRepository
 import com.agnr.seguimientoacademico.profesores.EstadoAsistencia
 import com.agnr.seguimientoacademico.profesores.GrupoProfesor
@@ -26,7 +33,6 @@ import com.agnr.seguimientoacademico.profesores.PantallaProfesorAsistencia
 import com.agnr.seguimientoacademico.profesores.PantallaProfesorCalificaciones
 import com.agnr.seguimientoacademico.profesores.PantallaProfesorCitasPendientes
 import com.agnr.seguimientoacademico.profesores.PantallaProfesorInicio
-import com.agnr.seguimientoacademico.profesores.PantallaProfesorJuntasTutores
 import com.agnr.seguimientoacademico.profesores.PantallaProfesorMensajesPadres
 import com.agnr.seguimientoacademico.profesores.PantallaProfesorRecadoGrupal
 import com.agnr.seguimientoacademico.profesores.PantallaProfesorReporteActividad
@@ -37,6 +43,7 @@ import com.agnr.seguimientoacademico.tutores.PantallaTutorCalificaciones
 import com.agnr.seguimientoacademico.tutores.PantallaTutorReportes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,9 +53,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             AppSeguimientoAcademico(
+                db = db,
                 repositorio = repositorio,
                 onDispararSubidaInicial = {
                     lifecycleScope.launch(Dispatchers.IO) {
+                        SeguimientoDatabase.asegurarDatosIniciales(db, subirAFirestore = false)
                         repositorio.subirDatosActualesAFirestore()
                     }
                 }
@@ -59,9 +68,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppSeguimientoAcademico(
+    db: SeguimientoDatabase,
     repositorio: SeguimientoRepository,
     onDispararSubidaInicial: () -> Unit
 ) {
+    val scopeAcciones = rememberCoroutineScope()
+
     var usuarioActual by remember { mutableStateOf<UsuarioLocal?>(null) }
     var rutaActual by remember { mutableStateOf(RutaPantalla.LOGIN) }
     var rutaTutor by remember { mutableStateOf(RutaTutor.INICIO) }
@@ -81,22 +93,38 @@ private fun AppSeguimientoAcademico(
 
     val alumnosRoom by repositorio.observarAlumnos().collectAsState(initial = emptyList())
     val profesoresRoom by repositorio.observarProfesores().collectAsState(initial = emptyList())
+    val tutoresRoom by repositorio.observarTutores().collectAsState(initial = emptyList())
     val gruposRoom by repositorio.observarGrupos().collectAsState(initial = emptyList())
     val reportesRoom by repositorio.observarReportes().collectAsState(initial = emptyList())
     val recadosRoom by repositorio.observarRecados().collectAsState(initial = emptyList())
+    val avisosRoom by repositorio.observarAvisos().collectAsState(initial = emptyList())
+    val citasRoom by repositorio.observarCitas().collectAsState(initial = emptyList())
 
-    LaunchedEffect(usuarioActual?.usuario) {
-        if (usuarioActual != null && !subidaInicialEjecutada) {
-            subidaInicialEjecutada = true
-            onDispararSubidaInicial()
+    LaunchedEffect(rutaActual) {
+        if (rutaActual == RutaPantalla.LOGIN) {
+            try {
+                withContext(Dispatchers.IO) {
+                    SeguimientoDatabase.asegurarDatosIniciales(db, subirAFirestore = false)
+                    repositorio.sincronizarTodo()
+                }
+            } catch (_: Exception) {
+                // Continúa con la caché local de Room si no hay red
+            }
         }
     }
 
-    LaunchedEffect(usuarioActual?.rol, rutaActual, rutaProfesor) {
-        if (usuarioActual != null) {
-            repositorio.sincronizarProfesores()
-            repositorio.sincronizarAlumnos()
-            repositorio.sincronizarGrupos()
+    LaunchedEffect(usuarioActual?.usuario) {
+        if (usuarioActual == null) return@LaunchedEffect
+        try {
+            withContext(Dispatchers.IO) {
+                if (!subidaInicialEjecutada) {
+                    subidaInicialEjecutada = true
+                    onDispararSubidaInicial()
+                }
+                repositorio.sincronizarTodo()
+            }
+        } catch (_: Exception) {
+            // Continúa operando con la caché local de Room si no hay red
         }
     }
 
@@ -182,7 +210,10 @@ private fun AppSeguimientoAcademico(
     if (rutaActual == RutaPantalla.LOGIN) {
         Pantalla1Login(
             onAutenticar = { usuarioIngresado, contrasenaIngresada ->
-                val entidad = repositorio.autenticarUsuario(usuarioIngresado, contrasenaIngresada)
+                val entidad = repositorio.autenticarUsuario(
+                    usuarioIngresado.trim(),
+                    contrasenaIngresada.trim()
+                )
                 entidad?.let {
                     UsuarioLocal(
                         usuario = it.usuario,
@@ -197,16 +228,34 @@ private fun AppSeguimientoAcademico(
                 usuarioActual = usuario
                 rutaTutor = RutaTutor.INICIO
                 rutaProfesor = RutaProfesor.INICIO
-                rutaActual = when (usuario.rol) {
-                    RolUsuario.DIRECTOR -> RutaPantalla.MENU
-                    RolUsuario.PADRE_DE_FAMILIA -> RutaPantalla.MENU
-                    RolUsuario.MAESTRO -> RutaPantalla.MENU
-                }
+                rutaActual = RutaPantalla.MENU
             }
         )
     } else {
+        val esPantallaFormulario = when (usuarioActual?.rol) {
+            RolUsuario.PADRE_DE_FAMILIA -> rutaTutor in setOf(
+                RutaTutor.SOLICITUD_ASESORIA,
+                RutaTutor.SOLICITUD_REUNION
+            )
+            RolUsuario.MAESTRO -> rutaProfesor in setOf(
+                RutaProfesor.ASISTENCIA,
+                RutaProfesor.CALIFICACIONES,
+                RutaProfesor.RECADO_GRUPAL,
+                RutaProfesor.REPORTE_ACTIVIDAD,
+                RutaProfesor.JUNTAS_TUTORES
+            )
+            else -> rutaActual in setOf(
+                RutaPantalla.REGISTRAR_PROFESOR,
+                RutaPantalla.REGISTRAR_TUTOR,
+                RutaPantalla.REGISTRAR_ALUMNO,
+                RutaPantalla.REGISTRAR_GRUPO,
+                RutaPantalla.NUEVO_ANUNCIO
+            )
+        }
+
         ContenedorConMenuHamburguesa(
             usuario = usuarioActual,
+            gestosHabilitados = !esPantallaFormulario,
             onCerrarSesion = cerrarSesion
         ) { abrirMenu ->
             when (usuarioActual?.rol) {
@@ -223,6 +272,10 @@ private fun AppSeguimientoAcademico(
                             onCerrarSesion = cerrarSesion
                         )
                         RutaTutor.ALUMNO -> PantallaTutorAlumno(
+                            usuario = usuarioActual,
+                            alumnos = listaAlumnos,
+                            profesores = listaProfesores,
+                            grupos = listaGrupos,
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaTutor = RutaTutor.INICIO }
                         )
@@ -243,16 +296,73 @@ private fun AppSeguimientoAcademico(
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaTutor = RutaTutor.PROFESORES }
                         )
-                        RutaTutor.SOLICITUD_ASESORIA -> PantallaTutorSolicitudAsesoria(
-                            profesor = profesorSeleccionado,
-                            onAbrirMenu = abrirMenu,
-                            onRegresar = { rutaTutor = RutaTutor.DETALLE_PROFESOR }
-                        )
-                        RutaTutor.SOLICITUD_REUNION -> PantallaTutorSolicitudReunion(
-                            profesor = profesorSeleccionado,
-                            onAbrirMenu = abrirMenu,
-                            onRegresar = { rutaTutor = RutaTutor.DETALLE_PROFESOR }
-                        )
+                        RutaTutor.SOLICITUD_ASESORIA -> {
+                            val alumnoEtiqueta = listaAlumnos.firstOrNull()?.let {
+                                val nombre = listOf(it.nombres, it.apellidoPaterno, it.apellidoMaterno)
+                                    .filter { parte -> parte.isNotBlank() }
+                                    .joinToString(" ")
+                                if (it.grado.isNotBlank()) "$nombre (${it.grado})" else nombre
+                            }.orEmpty()
+
+                            PantallaTutorSolicitudAsesoria(
+                                profesor = profesorSeleccionado,
+                                onConfirmarAsesoria = { fecha, hora ->
+                                    scopeAcciones.launch(Dispatchers.IO) {
+                                        repositorio.guardarCita(
+                                            CitaTutorEntidad(
+                                                tutor = usuarioActual?.nombre?.ifBlank { usuarioActual?.usuario }.orEmpty(),
+                                                alumno = alumnoEtiqueta.ifBlank { "Alumno" },
+                                                motivo = "Asesoría · ${profesorSeleccionado.materia.ifBlank { "General" }} (${profesorSeleccionado.nombre})",
+                                                horarioSolicitado = "$fecha - $hora",
+                                                estado = "Confirmada"
+                                            )
+                                        )
+                                    }
+                                },
+                                onAbrirMenu = abrirMenu,
+                                onRegresar = { rutaTutor = RutaTutor.DETALLE_PROFESOR }
+                            )
+                        }
+                        RutaTutor.SOLICITUD_REUNION -> {
+                            val alumnoEtiqueta = listaAlumnos.firstOrNull()?.let {
+                                val nombre = listOf(it.nombres, it.apellidoPaterno, it.apellidoMaterno)
+                                    .filter { parte -> parte.isNotBlank() }
+                                    .joinToString(" ")
+                                if (it.grado.isNotBlank()) "$nombre (${it.grado})" else nombre
+                            }.orEmpty()
+
+                            PantallaTutorSolicitudReunion(
+                                profesor = profesorSeleccionado,
+                                onAgendarReunion = { fecha, hora ->
+                                    scopeAcciones.launch(Dispatchers.IO) {
+                                        repositorio.guardarCita(
+                                            CitaTutorEntidad(
+                                                tutor = usuarioActual?.nombre?.ifBlank { usuarioActual?.usuario }.orEmpty(),
+                                                alumno = alumnoEtiqueta.ifBlank { "Alumno" },
+                                                motivo = "Reunión · ${profesorSeleccionado.materia.ifBlank { "General" }} (${profesorSeleccionado.nombre})",
+                                                horarioSolicitado = "$fecha - $hora",
+                                                estado = "Pendiente"
+                                            )
+                                        )
+                                    }
+                                },
+                                onCancelarReunion = {
+                                    scopeAcciones.launch(Dispatchers.IO) {
+                                        repositorio.guardarCita(
+                                            CitaTutorEntidad(
+                                                tutor = usuarioActual?.nombre?.ifBlank { usuarioActual?.usuario }.orEmpty(),
+                                                alumno = alumnoEtiqueta.ifBlank { "Alumno" },
+                                                motivo = "Reunión cancelada · ${profesorSeleccionado.nombre}",
+                                                horarioSolicitado = "Cancelada por tutor",
+                                                estado = "Cancelada"
+                                            )
+                                        )
+                                    }
+                                },
+                                onAbrirMenu = abrirMenu,
+                                onRegresar = { rutaTutor = RutaTutor.DETALLE_PROFESOR }
+                            )
+                        }
                         RutaTutor.REPORTES -> PantallaTutorReportes(
                             usuario = usuarioActual,
                             alumnos = listaAlumnos,
@@ -266,9 +376,19 @@ private fun AppSeguimientoAcademico(
                             onRegresar = { rutaTutor = RutaTutor.INICIO }
                         )
                         RutaTutor.CALIFICACIONES -> {
-                            val alumnoTutor = listaAlumnos.firstOrNull {
-                                usuarioActual?.usuario?.isNotBlank() == true &&
-                                        it.correoTutor.contains(usuarioActual!!.usuario, ignoreCase = true)
+                            val idUsuario = usuarioActual?.usuario.orEmpty()
+                            val tutorMatch = tutoresRoom.firstOrNull {
+                                it.usuario.equals(idUsuario, ignoreCase = true)
+                            }
+                            val alumnoTutor = when {
+                                tutorMatch != null && tutorMatch.matriculasAlumnos.isNotEmpty() ->
+                                    listaAlumnos.firstOrNull { it.matricula in tutorMatch.matriculasAlumnos }
+                                idUsuario.isNotBlank() ->
+                                    listaAlumnos.firstOrNull {
+                                        it.correoTutor.substringBefore("@")
+                                            .equals(idUsuario, ignoreCase = true)
+                                    }
+                                else -> null
                             } ?: listaAlumnos.firstOrNull()
 
                             val grupoCalificaciones = alumnoTutor?.grado?.takeIf { it.isNotBlank() }
@@ -276,8 +396,9 @@ private fun AppSeguimientoAcademico(
                                 ?: "3A"
 
                             val calificacionesGrupo by produceState(
-                                initialValue = emptyList<CalificacionEntidad>(),
-                                grupoCalificaciones
+                                initialValue = emptyList(),
+                                key1 = rutaTutor,
+                                key2 = grupoCalificaciones
                             ) {
                                 value = repositorio.obtenerCalificacionesPorGrupo(grupoCalificaciones)
                             }
@@ -370,15 +491,37 @@ private fun AppSeguimientoAcademico(
                         )
                         RutaProfesor.RECADO_GRUPAL -> PantallaProfesorRecadoGrupal(
                             grupos = listaGrupos,
+                            onGuardarRecado = { grupo, asunto, mensaje, fechaEnvio ->
+                                repositorio.guardarRecado(
+                                    RecadoGrupalEntidad(
+                                        grupo = grupo,
+                                        asunto = asunto,
+                                        mensaje = mensaje,
+                                        fechaEnvio = fechaEnvio
+                                    )
+                                )
+                            },
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaProfesor = RutaProfesor.INICIO }
                         )
                         RutaProfesor.REPORTE_ACTIVIDAD -> PantallaProfesorReporteActividad(
                             alumnos = listaAlumnos,
+                            onGuardarReporte = { tipo, alumnoNombre, titulo, observaciones, fechaRegistro ->
+                                repositorio.guardarReporte(
+                                    ReporteActividadEntidad(
+                                        tipo = tipo,
+                                        alumnoNombre = alumnoNombre,
+                                        titulo = titulo,
+                                        observaciones = observaciones,
+                                        fechaRegistro = fechaRegistro
+                                    )
+                                )
+                            },
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaProfesor = RutaProfesor.INICIO }
                         )
                         RutaProfesor.ANUNCIOS -> Pantalla2Avisos(
+                            avisosEntidad = avisosRoom,
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaProfesor = RutaProfesor.INICIO }
                         )
@@ -386,11 +529,18 @@ private fun AppSeguimientoAcademico(
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaProfesor = RutaProfesor.INICIO }
                         )
-                        RutaProfesor.JUNTAS_TUTORES -> PantallaProfesorJuntasTutores(
-                            onAbrirMenu = abrirMenu,
-                            onRegresar = { rutaProfesor = RutaProfesor.INICIO }
-                        )
+                        RutaProfesor.JUNTAS_TUTORES -> {
+                            // TODO: Reemplazar con el nombre exacto de tu composable en el archivo de juntas
+                            PantallaProfesorMensajesPadres(
+                                onAbrirMenu = abrirMenu,
+                                onRegresar = { rutaProfesor = RutaProfesor.INICIO }
+                            )
+                        }
                         RutaProfesor.CITAS_PENDIENTES -> PantallaProfesorCitasPendientes(
+                            citas = citasRoom,
+                            onActualizarEstadoCita = { cita, nuevoEstado ->
+                                repositorio.guardarCita(cita.copy(estado = nuevoEstado))
+                            },
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaProfesor = RutaProfesor.INICIO }
                         )
@@ -410,6 +560,7 @@ private fun AppSeguimientoAcademico(
                             onRegresar = cerrarSesion
                         )
                         RutaPantalla.AVISOS -> Pantalla2Avisos(
+                            avisosEntidad = avisosRoom,
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaActual = RutaPantalla.MENU }
                         )
@@ -429,11 +580,53 @@ private fun AppSeguimientoAcademico(
                                     )
                                 )
                             },
+                            onRegistrarUsuarioLocal = { usuarioPrep ->
+                                if (usuarioPrep.usuario.isNotBlank()) {
+                                    repositorio.guardarUsuario(
+                                        UsuarioEntidad(
+                                            usuario = usuarioPrep.usuario,
+                                            contrasena = usuarioPrep.contrasena,
+                                            rol = usuarioPrep.rol,
+                                            nombre = usuarioPrep.nombre,
+                                            puesto = usuarioPrep.puesto,
+                                            pendienteSync = true
+                                        )
+                                    )
+                                }
+                            },
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaActual = RutaPantalla.MENU },
                             onRegistrarClick = { rutaActual = RutaPantalla.MENU }
                         )
                         RutaPantalla.REGISTRAR_TUTOR -> Pantalla5RegistrarTutor(
+                            onRegistrarTutorLocal = { tutorPrep ->
+                                repositorio.guardarTutor(
+                                    TutorEntidad(
+                                        correo = tutorPrep.correo,
+                                        nombres = tutorPrep.nombres,
+                                        apellidoMaterno = tutorPrep.apellidoMaterno,
+                                        apellidoPaterno = tutorPrep.apellidoPaterno,
+                                        telefono = tutorPrep.telefono,
+                                        usuario = tutorPrep.usuario,
+                                        matriculasAlumnos = tutorPrep.matriculasAlumnos,
+                                        pendienteSync = true
+                                    )
+                                )
+                            },
+                            onRegistrarUsuarioLocal = { usuarioPrep ->
+                                if (usuarioPrep.usuario.isNotBlank()) {
+                                    repositorio.guardarUsuario(
+                                        UsuarioEntidad(
+                                            usuario = usuarioPrep.usuario,
+                                            contrasena = usuarioPrep.contrasena,
+                                            rol = usuarioPrep.rol,
+                                            nombre = usuarioPrep.nombre,
+                                            puesto = usuarioPrep.puesto,
+                                            pendienteSync = true
+                                        )
+                                    )
+                                }
+                            },
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaActual = RutaPantalla.MENU },
                             onRegistrarClick = { rutaActual = RutaPantalla.MENU }
@@ -472,6 +665,19 @@ private fun AppSeguimientoAcademico(
                             onRegistrarClick = { rutaActual = RutaPantalla.MENU }
                         )
                         RutaPantalla.NUEVO_ANUNCIO -> Pantalla6NuevoAnuncio(
+                            autorPorDefecto = usuarioActual?.nombre.orEmpty(),
+                            destinatariosPorDefecto = "Todos",
+                            onGuardarAnuncio = { item ->
+                                repositorio.guardarAviso(
+                                    AvisoGeneralEntidad(
+                                        titulo = item.titulo,
+                                        mensaje = item.descripcion,
+                                        destinatarios = item.fecha.ifBlank { "Todos" },
+                                        autor = usuarioActual?.nombre.orEmpty(),
+                                        pendienteSync = true
+                                    )
+                                )
+                            },
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaActual = RutaPantalla.MENU },
                             onRegistrarClick = { rutaActual = RutaPantalla.MENU }

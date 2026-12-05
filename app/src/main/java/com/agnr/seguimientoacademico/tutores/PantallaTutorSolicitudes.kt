@@ -35,9 +35,11 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun PantallaTutorSolicitudAsesoria(
     profesor: ProfesorTutorInfo,
+    alumnoNombrePorDefecto: String = "",
+    onConfirmarAsesoria: (fecha: String, hora: String) -> Unit = { _, _ -> },
     onAbrirMenu: () -> Unit = {},
     onRegresar: () -> Unit = {}
-) {
+){
     val fondo = Color(0xFFF5F8FB)
     val azulOscuro = Color(0xFF15395B)
 
@@ -46,7 +48,13 @@ fun PantallaTutorSolicitudAsesoria(
 
     var fechaSeleccionada by remember { mutableStateOf("Mié 25") }
     var horaSeleccionada by remember { mutableStateOf("08:30 AM") }
+    var asesoriaVigenteTexto by remember { mutableStateOf("Asesoría Actual (Vigente) | 25 Nov - 08:30 AM") }
     var confirmacionTexto by remember { mutableStateOf<String?>(null) }
+
+    val subtituloProfesor = remember(profesor.materia, profesor.nombre) {
+        listOf(profesor.materia.ifBlank { "General" }, profesor.nombre.ifBlank { "Profesor" })
+            .joinToString(" | ")
+    }
 
     Column(
         modifier = Modifier
@@ -63,7 +71,7 @@ fun PantallaTutorSolicitudAsesoria(
             modifier = Modifier.align(Alignment.CenterHorizontally)
         )
         Text(
-            text = "${profesor.materia} | ${profesor.nombre}",
+            text = subtituloProfesor,
             fontSize = 14.sp,
             color = Color(0xFF64748B),
             modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -110,7 +118,9 @@ fun PantallaTutorSolicitudAsesoria(
         Spacer(modifier = Modifier.height(12.dp))
         Button(
             onClick = {
+                asesoriaVigenteTexto = "Asesoría Actual (Vigente) | $fechaSeleccionada - $horaSeleccionada"
                 confirmacionTexto = "Confirmado: $fechaSeleccionada a las $horaSeleccionada"
+                onConfirmarAsesoria(fechaSeleccionada, horaSeleccionada)
             },
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = azulOscuro),
@@ -123,7 +133,7 @@ fun PantallaTutorSolicitudAsesoria(
 
         if (confirmacionTexto != null) {
             Spacer(modifier = Modifier.height(8.dp))
-            Text(text = confirmacionTexto!!, color = azulOscuro, fontWeight = FontWeight.Bold)
+            Text(text = confirmacionTexto.orEmpty(), color = azulOscuro, fontWeight = FontWeight.Bold)
         }
 
         Spacer(modifier = Modifier.height(18.dp))
@@ -136,7 +146,7 @@ fun PantallaTutorSolicitudAsesoria(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Text("Asesoría Actual (Vigente) | 25 Nov - 08:30 AM", fontWeight = FontWeight.Bold, color = Color(0xFF1A202C))
+                Text(asesoriaVigenteTexto, fontWeight = FontWeight.Bold, color = Color(0xFF1A202C))
                 Text("Observaciones: Reforzar operaciones básicas y resolución de problemas.", fontSize = 13.sp, color = Color(0xFF475569))
             }
         }
@@ -159,6 +169,9 @@ fun PantallaTutorSolicitudAsesoria(
 @Composable
 fun PantallaTutorSolicitudReunion(
     profesor: ProfesorTutorInfo,
+    alumnoNombrePorDefecto: String = "",
+    onAgendarReunion: (fecha: String, hora: String) -> Unit = { _, _ -> },
+    onCancelarReunion: () -> Unit = {},
     onAbrirMenu: () -> Unit = {},
     onRegresar: () -> Unit = {}
 ) {
@@ -170,8 +183,15 @@ fun PantallaTutorSolicitudReunion(
 
     var fechaSeleccionada by remember { mutableStateOf("Mié 25") }
     var horaSeleccionada by remember { mutableStateOf("09:00 AM") }
+    var proximaReunionTexto by remember { mutableStateOf("Próxima Reunión | 27 Nov - 09:00 AM") }
     var reunionCancelada by remember { mutableStateOf(false) }
     var avisoAgenda by remember { mutableStateOf<String?>(null) }
+
+    val subtituloProfesor = remember(profesor.materia, profesor.nombre) {
+        listOf(profesor.materia.ifBlank { "General" }, profesor.nombre.ifBlank { "Profesor" })
+            .joinToString(" | ")
+    }
+    val espacioReunion = profesor.grupo.ifBlank { "Por asignar" }
 
     Column(
         modifier = Modifier
@@ -188,7 +208,7 @@ fun PantallaTutorSolicitudReunion(
             modifier = Modifier.align(Alignment.CenterHorizontally)
         )
         Text(
-            text = "${profesor.materia} | ${profesor.nombre}",
+            text = subtituloProfesor,
             fontSize = 14.sp,
             color = Color(0xFF64748B),
             modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -236,7 +256,9 @@ fun PantallaTutorSolicitudReunion(
         Button(
             onClick = {
                 reunionCancelada = false
+                proximaReunionTexto = "Próxima Reunión | $fechaSeleccionada - $horaSeleccionada"
                 avisoAgenda = "Reunión agendada: $fechaSeleccionada - $horaSeleccionada"
+                onAgendarReunion(fechaSeleccionada, horaSeleccionada)
             },
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = azulOscuro),
@@ -249,7 +271,7 @@ fun PantallaTutorSolicitudReunion(
 
         if (avisoAgenda != null) {
             Spacer(modifier = Modifier.height(8.dp))
-            Text(text = avisoAgenda!!, color = azulOscuro, fontWeight = FontWeight.Bold)
+            Text(text = avisoAgenda.orEmpty(), color = azulOscuro, fontWeight = FontWeight.Bold)
         }
 
         Spacer(modifier = Modifier.height(18.dp))
@@ -263,15 +285,19 @@ fun PantallaTutorSolicitudReunion(
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
-                    text = if (reunionCancelada) "Próxima Reunión (Cancelada)" else "Próxima Reunión | 27 Nov - 09:00 AM",
+                    text = if (reunionCancelada) "Próxima Reunión (Cancelada)" else proximaReunionTexto,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF1A202C)
                 )
-                Text("Lugar: Aula 4B", fontSize = 13.sp, color = Color(0xFF475569))
+                Text("Grupo / Aula: $espacioReunion", fontSize = 13.sp, color = Color(0xFF475569))
                 if (!reunionCancelada) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Button(
-                        onClick = { reunionCancelada = true },
+                        onClick = {
+                            reunionCancelada = true
+                            avisoAgenda = "Reunión cancelada"
+                            onCancelarReunion()
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDCE6F1))
                     ) {
                         Text("Cancelar Reunión", color = azulOscuro, fontSize = 13.sp)
@@ -288,9 +314,9 @@ fun PantallaTutorSolicitudReunion(
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text("Reunión Anterior (Realizada) | 12 Nov - 10:30 AM", fontWeight = FontWeight.Bold, color = Color(0xFF1A202C))
-                Text("Minuta/Información: Se habló sobre el progreso de Mateo.", fontSize = 13.sp, color = Color(0xFF475569))
+                Text("Minuta/Información: Se habló sobre el progreso del alumno.", fontSize = 13.sp, color = Color(0xFF475569))
                 Text("Acuerdos: Apoyo en casa con lecturas.", fontSize = 13.sp, color = Color(0xFF475569))
-                Text("Asistió: Javier L. (Tutor)", fontSize = 13.sp, color = Color(0xFF64748B))
+                Text("Asistió: Tutor", fontSize = 13.sp, color = Color(0xFF64748B))
             }
         }
     }

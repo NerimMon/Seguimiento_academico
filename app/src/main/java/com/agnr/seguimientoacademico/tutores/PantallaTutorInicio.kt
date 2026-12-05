@@ -64,14 +64,26 @@ fun PantallaTutorInicio(
     val azulOscuro = Color(0xFF15395B)
     val azulClaro = Color(0xFFDCE6F1)
 
-    val alumnoPrincipal = remember(alumnos) { alumnos.firstOrNull() }
+    val alumnoPrincipal = remember(alumnos, usuario?.usuario, usuario?.nombre) {
+        val claveUsuario = usuario?.usuario?.trim().orEmpty()
+        val nombreUsuario = usuario?.nombre?.trim().orEmpty()
+
+        alumnos.firstOrNull { alumno ->
+            val correo = alumno.correoTutor.trim()
+            correo.isNotBlank() && (
+                    (claveUsuario.isNotBlank() && correo.contains(claveUsuario, ignoreCase = true)) ||
+                            (nombreUsuario.isNotBlank() && correo.contains(nombreUsuario, ignoreCase = true))
+                    )
+        } ?: alumnos.firstOrNull()
+    }
+
     val grupoPrincipal = remember(alumnoPrincipal, grupos) {
         alumnoPrincipal?.grado?.takeIf { it.isNotBlank() }
             ?: grupos.firstOrNull()?.grupo
             ?: ""
     }
 
-    val profesoresBD = remember(profesores, grupoPrincipal) {
+    val profesoresBD = remember(profesores, grupos, grupoPrincipal) {
         profesores.map { prof ->
             val nombreCompleto = listOf(prof.nombres, prof.apellidoPaterno, prof.apellidoMaterno)
                 .filter { it.isNotBlank() }
@@ -167,7 +179,7 @@ fun PantallaTutorInicio(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.AccountCircle,
-                        contentDescription = titulo,
+                        contentDescription = null,
                         tint = azulOscuro,
                         modifier = Modifier
                             .size(48.dp)
@@ -184,7 +196,7 @@ fun PantallaTutorInicio(
                     )
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = titulo,
+                        contentDescription = null,
                         tint = Color(0xFF64748B)
                     )
                 }

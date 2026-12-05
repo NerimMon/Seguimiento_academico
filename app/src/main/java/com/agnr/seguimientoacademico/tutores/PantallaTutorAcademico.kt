@@ -41,9 +41,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private val localeMx = Locale("es", "MX")
+
 private fun formatearFechaMillis(millis: Long): String {
     if (millis <= 0L) return ""
-    val formato = SimpleDateFormat("dd MMM yyyy", Locale("es", "MX"))
+    val formato = SimpleDateFormat("dd MMM yyyy", localeMx)
     return formato.format(Date(millis))
 }
 
@@ -56,8 +58,11 @@ private fun resolverAlumnoTutor(
     val nombreUsuario = usuario?.nombre?.trim().orEmpty()
 
     return alumnos.firstOrNull { alumno ->
-        (claveUsuario.isNotEmpty() && alumno.correoTutor.contains(claveUsuario, ignoreCase = true)) ||
-                (nombreUsuario.isNotEmpty() && alumno.correoTutor.contains(nombreUsuario, ignoreCase = true))
+        val correo = alumno.correoTutor.trim()
+        correo.isNotBlank() && (
+                (claveUsuario.isNotEmpty() && correo.contains(claveUsuario, ignoreCase = true)) ||
+                        (nombreUsuario.isNotEmpty() && correo.contains(nombreUsuario, ignoreCase = true))
+                )
     } ?: alumnos.firstOrNull()
 }
 
@@ -84,21 +89,30 @@ fun PantallaTutorReportes(
         }.orEmpty()
     }
 
-    val encabezadoAlumno = if (alumnoTutor != null) {
-        "$nombreAlumno | ${alumnoTutor.grado}"
-    } else {
-        usuario?.nombre ?: "Alumno"
+    val encabezadoAlumno = remember(alumnoTutor, nombreAlumno, usuario?.nombre) {
+        if (alumnoTutor != null) {
+            val base = nombreAlumno.ifBlank { alumnoTutor.matricula }
+            if (alumnoTutor.grado.isNotBlank()) "$base | ${alumnoTutor.grado}" else base
+        } else {
+            usuario?.nombre ?: "Alumno"
+        }
     }
 
-    val reportesFiltrados = remember(reportes, nombreAlumno, alumnoTutor) {
-        if (nombreAlumno.isBlank()) {
+    val reportesFiltrados = remember(reportes, nombreAlumno) {
+        val base = if (nombreAlumno.isBlank()) {
             reportes
         } else {
-            val propios = reportes.filter {
+            reportes.filter {
                 it.alumnoNombre.equals(nombreAlumno, ignoreCase = true) ||
                         it.alumnoNombre.contains(nombreAlumno, ignoreCase = true)
             }
-            propios.ifEmpty { reportes }
+        }
+        base.distinctBy { rep ->
+            "${rep.tipo.trim().lowercase()}|" +
+                    "${rep.alumnoNombre.trim().lowercase()}|" +
+                    "${rep.titulo.trim().lowercase()}|" +
+                    "${rep.observaciones.trim().lowercase()}|" +
+                    "${rep.fechaRegistro}"
         }
     }
 
@@ -183,14 +197,25 @@ fun PantallaTutorAnuncios(
     var filtro by remember { mutableStateOf("") }
 
     val anunciosFiltrados = remember(recados, filtro) {
-        recados.filter { recado ->
-            val fechaTexto = formatearFechaMillis(recado.fechaEnvio)
-            filtro.isBlank() ||
-                    recado.asunto.contains(filtro, ignoreCase = true) ||
-                    recado.grupo.contains(filtro, ignoreCase = true) ||
-                    recado.mensaje.contains(filtro, ignoreCase = true) ||
-                    fechaTexto.contains(filtro, ignoreCase = true)
-        }
+        val termino = filtro.trim()
+        recados
+            .distinctBy { recado ->
+                "${recado.grupo.trim().lowercase()}|" +
+                        "${recado.fechaEnvio}|" +
+                        "${recado.asunto.trim().lowercase()}|" +
+                        "${recado.mensaje.trim().lowercase()}"
+            }
+            .filter { recado ->
+                if (termino.isBlank()) {
+                    true
+                } else {
+                    val fechaTexto = formatearFechaMillis(recado.fechaEnvio)
+                    recado.asunto.contains(termino, ignoreCase = true) ||
+                            recado.grupo.contains(termino, ignoreCase = true) ||
+                            recado.mensaje.contains(termino, ignoreCase = true) ||
+                            fechaTexto.contains(termino, ignoreCase = true)
+                }
+            }
     }
 
     Column(
@@ -292,7 +317,9 @@ fun PantallaTutorCalificaciones(
         } else {
             calificaciones
         }
-        filtradas.filter { it.nota.isNotBlank() }
+        filtradas
+            .filter { it.nota.isNotBlank() }
+            .distinctBy { "${it.matriculaAlumno}|${it.parcial}|${it.grupo}|${it.nota}" }
     }
 
     val notasNumericas = remember(calificacionesAlumno) {
@@ -301,7 +328,7 @@ fun PantallaTutorCalificaciones(
 
     val promedioGeneralTexto = remember(notasNumericas) {
         if (notasNumericas.isEmpty()) "-"
-        else String.format(Locale.US, "%.1f", notasNumericas.average())
+        else String.format(localeMx, "%.1f", notasNumericas.average())
     }
 
     val filasPorParcial = remember(calificacionesAlumno) {
@@ -310,13 +337,16 @@ fun PantallaTutorCalificaciones(
             .toSortedMap()
     }
 
-    val encabezadoAlumno = if (alumnoTutor != null) {
-        val nombre = listOf(alumnoTutor.nombres, alumnoTutor.apellidoPaterno, alumnoTutor.apellidoMaterno)
-            .filter { it.isNotBlank() }
-            .joinToString(" ")
-        "$nombre | ${alumnoTutor.grado}"
-    } else {
-        usuario?.nombre ?: "Alumno"
+    val encabezadoAlumno = remember(alumnoTutor, usuario?.nombre) {
+        if (alumnoTutor != null) {
+            val nombre = listOf(alumnoTutor.nombres, alumnoTutor.apellidoPaterno, alumnoTutor.apellidoMaterno)
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+                .ifBlank { alumnoTutor.matricula }
+            if (alumnoTutor.grado.isNotBlank()) "$nombre | ${alumnoTutor.grado}" else nombre
+        } else {
+            usuario?.nombre ?: "Alumno"
+        }
     }
 
     Column(

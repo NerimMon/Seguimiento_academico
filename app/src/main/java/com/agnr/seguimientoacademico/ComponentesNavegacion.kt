@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -45,6 +46,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ContenedorConMenuHamburguesa(
     usuario: UsuarioLocal?,
+    gestosHabilitados: Boolean = true,
     onCerrarSesion: () -> Unit,
     contenidoPrincipal: @Composable (abrirMenu: () -> Unit) -> Unit
 ) {
@@ -54,8 +56,13 @@ fun ContenedorConMenuHamburguesa(
     val scope = rememberCoroutineScope()
     val azulOscuro = Color(0xFF15395B)
 
+    val nombreUsuario = usuario?.nombre?.trim()?.takeIf { it.isNotEmpty() } ?: "Usuario"
+    val puestoUsuario = usuario?.puesto?.trim()?.takeIf { it.isNotEmpty() } ?: "Sin puesto"
+    val identificadorUsuario = usuario?.usuario?.trim()?.takeIf { it.isNotEmpty() } ?: "No disponible"
+
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = gestosHabilitados,
         drawerContent = {
             ModalDrawerSheet(
                 drawerContainerColor = Color.White,
@@ -70,26 +77,32 @@ fun ContenedorConMenuHamburguesa(
                 ) {
                     Icon(
                         imageVector = Icons.Default.AccountCircle,
-                        contentDescription = null,
+                        contentDescription = "Perfil de usuario",
                         tint = azulOscuro,
                         modifier = Modifier.size(56.dp)
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = usuario?.nombre ?: "Usuario",
+                        text = nombreUsuario,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1A202C)
+                        color = Color(0xFF1A202C),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = usuario?.puesto ?: "Sin puesto",
+                        text = puestoUsuario,
                         fontSize = 14.sp,
-                        color = Color(0xFF64748B)
+                        color = Color(0xFF64748B),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Usuario: ${usuario?.usuario ?: ""}",
+                        text = "Usuario: $identificadorUsuario",
                         fontSize = 13.sp,
                         color = Color(0xFF64748B),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp)
                     )
 
@@ -99,8 +112,10 @@ fun ContenedorConMenuHamburguesa(
 
                     Button(
                         onClick = {
-                            scope.launch { drawerState.close() }
-                            onCerrarSesion()
+                            scope.launch {
+                                drawerState.close()
+                                onCerrarSesion()
+                            }
                         },
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = azulOscuro),
@@ -123,7 +138,11 @@ fun ContenedorConMenuHamburguesa(
         }
     ) {
         contenidoPrincipal {
-            scope.launch { drawerState.open() }
+            scope.launch {
+                if (drawerState.isClosed) {
+                    drawerState.open()
+                }
+            }
         }
     }
 }
@@ -198,9 +217,11 @@ internal fun BarraSuperiorPantalla(
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             color = Color(0xFF1A202C),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .weight(1f)
-                .padding(start = 4.dp)
+                .padding(start = 4.dp, end = 8.dp)
         )
         TextButton(
             onClick = {
@@ -222,7 +243,8 @@ internal fun BarraSuperiorPantalla(
                 text = "Regresar",
                 color = azulOscuro,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp
+                fontSize = 14.sp,
+                maxLines = 1
             )
         }
     }
