@@ -2,7 +2,14 @@ package com.agnr.seguimientoacademico.profesores
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,8 +17,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,32 +59,49 @@ data class MensajeTutorItem(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PantallaProfesorMensajesPadres(
+    conversacionesIniciales: List<MensajeTutorItem> = emptyList(),
+    onEnviarMensaje: (conversacionId: String, respuesta: String) -> Unit = { _, _ -> },
     onAbrirMenu: () -> Unit = {},
     onRegresar: () -> Unit = {}
 ) {
-    val conversaciones = remember {
-        mutableStateListOf(
-            MensajeTutorItem(
-                id = "1",
-                tutor = "Carlos Mendoza",
-                alumno = "Sofía Mendoza (3A)",
-                hora = "10:15",
-                ultimoMensaje = "Buenos días maestra, ¿podemos revisar el tema de fracciones?",
-                noLeido = true
-            ),
-            MensajeTutorItem(
-                id = "2",
-                tutor = "Ana Ruiz",
-                alumno = "Mateo Hernández (4B)",
-                hora = "Ayer",
-                ultimoMensaje = "Gracias por el aviso de la tarea de esta semana.",
-                noLeido = false
+    val conversaciones = remember { mutableStateListOf<MensajeTutorItem>() }
+    var seleccionadaId by remember { mutableStateOf<String?>(null) }
+    var respuestaTexto by remember { mutableStateOf("") }
+
+    LaunchedEffect(conversacionesIniciales) {
+        conversaciones.clear()
+        if (conversacionesIniciales.isNotEmpty()) {
+            conversaciones.addAll(conversacionesIniciales)
+        } else {
+            conversaciones.addAll(
+                listOf(
+                    MensajeTutorItem(
+                        id = "1",
+                        tutor = "Carlos Mendoza",
+                        alumno = "Sofía Mendoza (3A)",
+                        hora = "10:15",
+                        ultimoMensaje = "Buenos días maestra, ¿podemos revisar el tema de fracciones?",
+                        noLeido = true
+                    ),
+                    MensajeTutorItem(
+                        id = "2",
+                        tutor = "Ana Ruiz",
+                        alumno = "Mateo Hernández (4B)",
+                        hora = "Ayer",
+                        ultimoMensaje = "Gracias por el aviso de la tarea de esta semana.",
+                        noLeido = false
+                    )
+                )
             )
-        )
+        }
+        if (seleccionadaId == null || conversaciones.none { it.id == seleccionadaId }) {
+            seleccionadaId = conversaciones.firstOrNull()?.id
+        }
     }
 
-    var seleccionada by remember { mutableStateOf(conversaciones.firstOrNull()) }
-    var respuestaTexto by remember { mutableStateOf("") }
+    val seleccionada = remember(conversaciones.toList(), seleccionadaId) {
+        conversaciones.find { it.id == seleccionadaId }
+    }
 
     Scaffold(
         containerColor = FondoPantalla,
@@ -106,7 +145,7 @@ fun PantallaProfesorMensajesPadres(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { seleccionada = item },
+                            .clickable { seleccionadaId = item.id },
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(
                             containerColor = if (estaSeleccionada) Color(0xFFE3EEF8) else Color.White
@@ -174,7 +213,7 @@ fun PantallaProfesorMensajesPadres(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Responder a \${actual.tutor}",
+                            text = "Responder a ${actual.tutor}",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = TextoOscuro
@@ -193,17 +232,17 @@ fun PantallaProfesorMensajesPadres(
                             )
                             IconButton(
                                 onClick = {
-                                    if (respuestaTexto.isNotBlank()) {
+                                    val textoLimpio = respuestaTexto.trim()
+                                    if (textoLimpio.isNotEmpty()) {
                                         val idx = conversaciones.indexOfFirst { it.id == actual.id }
                                         if (idx >= 0) {
-                                            val actualizada = actual.copy(
-                                                ultimoMensaje = "Tú: \${respuestaTexto.trim()}",
+                                            conversaciones[idx] = actual.copy(
+                                                ultimoMensaje = "Tú: $textoLimpio",
                                                 hora = "Ahora",
                                                 noLeido = false
                                             )
-                                            conversaciones[idx] = actualizada
-                                            seleccionada = actualizada
                                         }
+                                        onEnviarMensaje(actual.id, textoLimpio)
                                         respuestaTexto = ""
                                     }
                                 },

@@ -1,6 +1,15 @@
 package com.agnr.seguimientoacademico.profesores
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -10,8 +19,29 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Save
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -35,11 +65,28 @@ private fun normalizarGrupoCalif(valor: String): String =
         .trim()
         .uppercase()
 
+private fun esEntradaNotaValida(texto: String): Boolean {
+    if (texto.length > 5) return false
+    var separadores = 0
+    for (c in texto) {
+        when {
+            c.isDigit() -> Unit
+            c == '.' || c == ',' -> {
+                separadores++
+                if (separadores > 1) return false
+            }
+            else -> return false
+        }
+    }
+    return true
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PantallaProfesorCalificaciones(
     grupos: List<GrupoLocal> = emptyList(),
     alumnos: List<AlumnoLocal> = emptyList(),
+    grupoInicialNombre: String? = null,
     onCargarCalificaciones: suspend (String, String) -> Map<String, String> = { _, _ -> emptyMap() },
     onGuardarCalificaciones: suspend (String, String, Map<String, String>) -> Unit = { _, _, _ -> },
     onAbrirMenu: () -> Unit = {},
@@ -55,25 +102,31 @@ fun PantallaProfesorCalificaciones(
     }
     val parciales = listOf("Parcial 1", "Parcial 2", "Parcial 3")
 
-    var grupoSeleccionado by remember(gruposDisponibles) {
-        mutableStateOf(gruposDisponibles.first())
+    var grupoSeleccionado by remember(gruposDisponibles, grupoInicialNombre) {
+        mutableStateOf(
+            grupoInicialNombre?.let { nombre ->
+                val limpio = nombre.removePrefix("Grupo ").trim()
+                gruposDisponibles.firstOrNull {
+                    normalizarGrupoCalif(it) == normalizarGrupoCalif(limpio)
+                } ?: limpio.takeIf { it.isNotEmpty() }
+            } ?: gruposDisponibles.first()
+        )
     }
     var parcialSeleccionado by remember { mutableStateOf(parciales.first()) }
     var mensajeGuardado by remember { mutableStateOf(false) }
+    var guardando by remember { mutableStateOf(false) }
 
     val alumnosGrupo = remember(grupoSeleccionado, alumnos) {
         val objetivo = normalizarGrupoCalif(grupoSeleccionado)
-        val filtrados = alumnos.filter {
-            normalizarGrupoCalif(it.grado) == objetivo
-        }
-        filtrados.ifEmpty { alumnos }
+        alumnos.filter { normalizarGrupoCalif(it.grado) == objetivo }
     }
 
     val notas = remember { mutableStateMapOf<String, String>() }
 
     LaunchedEffect(grupoSeleccionado, parcialSeleccionado, alumnosGrupo) {
-        val guardadas = onCargarCalificaciones(grupoSeleccionado, parcialSeleccionado)
+        mensajeGuardado = false
         notas.clear()
+        val guardadas = onCargarCalificaciones(grupoSeleccionado, parcialSeleccionado)
         alumnosGrupo.forEach { alumno ->
             notas[alumno.matricula] = guardadas[alumno.matricula] ?: "9.0"
         }
@@ -117,14 +170,23 @@ fun PantallaProfesorCalificaciones(
                         )
                     }
                     Button(
+                        enabled = !guardando && alumnosGrupo.isNotEmpty(),
                         onClick = {
                             scope.launch {
-                                onGuardarCalificaciones(
-                                    grupoSeleccionado,
-                                    parcialSeleccionado,
-                                    notas.toMap()
-                                )
-                                mensajeGuardado = true
+                                guardando = true
+                                try {
+                                    val mapaAEnviar = alumnosGrupo.associate { alumno ->
+                                        alumno.matricula to (notas[alumno.matricula]?.trim().orEmpty())
+                                    }
+                                    onGuardarCalificaciones(
+                                        grupoSeleccionado,
+                                        parcialSeleccionado,
+                                        mapaAEnviar
+                                    )
+                                    mensajeGuardado = true
+                                } finally {
+                                    guardando = false
+                                }
                             }
                         },
                         modifier = Modifier
@@ -135,7 +197,10 @@ fun PantallaProfesorCalificaciones(
                     ) {
                         Icon(Icons.Default.Save, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Guardar Calificaciones", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (guardando) "Guardando..." else "Guardar Calificaciones",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -198,56 +263,76 @@ fun PantallaProfesorCalificaciones(
             }
 
             LazyColumn(
+                modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 16.dp)
             ) {
-                items(alumnosGrupo, key = { it.matricula }) { alumno ->
-                    val valorNota = notas[alumno.matricula] ?: ""
-                    val nombreCompleto = listOf(
-                        alumno.nombres,
-                        alumno.apellidoPaterno,
-                        alumno.apellidoMaterno
-                    ).filter { it.isNotBlank() }.joinToString(" ")
-
-                    Card(
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                if (alumnosGrupo.isEmpty()) {
+                    item(key = "sin_alumnos_calif_$grupoSeleccionado") {
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = nombreCompleto,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextoOscuro
-                                )
-                                Text(
-                                    text = "Matrícula: ${alumno.matricula} · Grupo ${alumno.grado}",
-                                    fontSize = 12.sp,
-                                    color = TextoSecundario
+                            Text(
+                                text = "No hay alumnos registrados en el Grupo $grupoSeleccionado.",
+                                fontSize = 13.sp,
+                                color = TextoSecundario,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(
+                        items = alumnosGrupo,
+                        key = { "${it.matricula}_${it.nombres}_${it.apellidoPaterno}" }
+                    ) { alumno ->
+                        val valorNota = notas[alumno.matricula] ?: ""
+                        val nombreCompleto = listOf(
+                            alumno.nombres,
+                            alumno.apellidoPaterno,
+                            alumno.apellidoMaterno
+                        ).filter { it.isNotBlank() }.joinToString(" ").ifBlank { alumno.matricula }
+
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = nombreCompleto,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextoOscuro
+                                    )
+                                    Text(
+                                        text = "Matrícula: ${alumno.matricula} · Grupo ${alumno.grado}",
+                                        fontSize = 12.sp,
+                                        color = TextoSecundario
+                                    )
+                                }
+
+                                OutlinedTextField(
+                                    value = valorNota,
+                                    onValueChange = { nuevo ->
+                                        if (esEntradaNotaValida(nuevo)) {
+                                            notas[alumno.matricula] = nuevo
+                                            mensajeGuardado = false
+                                        }
+                                    },
+                                    singleLine = true,
+                                    label = { Text("Nota") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    modifier = Modifier.width(96.dp),
+                                    shape = RoundedCornerShape(10.dp)
                                 )
                             }
-
-                            OutlinedTextField(
-                                value = valorNota,
-                                onValueChange = { nuevo ->
-                                    if (nuevo.length <= 4) {
-                                        notas[alumno.matricula] = nuevo
-                                        mensajeGuardado = false
-                                    }
-                                },
-                                singleLine = true,
-                                label = { Text("Nota") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.width(96.dp),
-                                shape = RoundedCornerShape(10.dp)
-                            )
                         }
                     }
                 }

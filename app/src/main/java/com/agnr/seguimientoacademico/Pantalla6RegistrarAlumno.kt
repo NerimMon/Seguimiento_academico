@@ -9,12 +9,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -28,10 +31,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+
+private fun normalizarGradoAlumno(valor: String): String =
+    valor.removePrefix("Grupo ")
+        .replace("°", "")
+        .replace(" ", "")
+        .trim()
+        .uppercase()
 
 @Composable
 fun Pantalla6RegistrarAlumno(
@@ -54,6 +65,9 @@ fun Pantalla6RegistrarAlumno(
     var correoTutor by remember { mutableStateOf("") }
     var grado by remember { mutableStateOf("") }
 
+    var errorValidacion by remember { mutableStateOf<String?>(null) }
+    var guardando by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -61,22 +75,6 @@ fun Pantalla6RegistrarAlumno(
             .verticalScroll(rememberScrollState())
             .padding(20.dp)
     ) {
-        Text(
-            text = "Perfil",
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFF1A202C),
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center
-        )
-        Text(
-            text = "Director",
-            fontSize = 15.sp,
-            color = Color(0xFF64748B),
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center
-        )
-
         BarraSuperiorPantalla(
             tituloSeccion = "Perfil",
             esCuestionario = true,
@@ -84,7 +82,7 @@ fun Pantalla6RegistrarAlumno(
             onRegresarConfirmado = onRegresar
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = "Registrar alumno",
             fontSize = 18.sp,
@@ -94,10 +92,29 @@ fun Pantalla6RegistrarAlumno(
             textAlign = TextAlign.Center
         )
 
-        CampoEtiquetadoLocal("Matricula:", matricula) { matricula = it }
-        CampoEtiquetadoLocal("Nombre(s):", nombres) { nombres = it }
-        CampoEtiquetadoLocal("Apellido Materno:", apellidoMaterno) { apellidoMaterno = it }
-        CampoEtiquetadoLocal("Apellido Paterno:", apellidoPaterno) { apellidoPaterno = it }
+        CampoEtiquetadoLocal(
+            etiqueta = "Matricula:",
+            valor = matricula,
+            placeholderTexto = "Ej. A01234"
+        ) {
+            matricula = it
+            errorValidacion = null
+        }
+
+        CampoEtiquetadoLocal("Nombre(s):", nombres) {
+            nombres = it
+            errorValidacion = null
+        }
+
+        CampoEtiquetadoLocal("Apellido Paterno:", apellidoPaterno) {
+            apellidoPaterno = it
+            errorValidacion = null
+        }
+
+        CampoEtiquetadoLocal("Apellido Materno:", apellidoMaterno) {
+            apellidoMaterno = it
+            errorValidacion = null
+        }
 
         Spacer(modifier = Modifier.height(14.dp))
         Text(
@@ -111,32 +128,135 @@ fun Pantalla6RegistrarAlumno(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            CampoFechaCorto("DD", dd, Modifier.weight(1f)) { dd = it }
-            CampoFechaCorto("MM", mm, Modifier.weight(1f)) { mm = it }
-            CampoFechaCorto("YYYY", yyyy, Modifier.weight(1.3f)) { yyyy = it }
+            CampoFechaCorto(
+                hint = "DD",
+                valor = dd,
+                maxLongitud = 2,
+                modifier = Modifier.weight(1f)
+            ) { nuevo ->
+                if (nuevo.all { it.isDigit() }) {
+                    dd = nuevo
+                    errorValidacion = null
+                }
+            }
+            CampoFechaCorto(
+                hint = "MM",
+                valor = mm,
+                maxLongitud = 2,
+                modifier = Modifier.weight(1f)
+            ) { nuevo ->
+                if (nuevo.all { it.isDigit() }) {
+                    mm = nuevo
+                    errorValidacion = null
+                }
+            }
+            CampoFechaCorto(
+                hint = "YYYY",
+                valor = yyyy,
+                maxLongitud = 4,
+                modifier = Modifier.weight(1.3f)
+            ) { nuevo ->
+                if (nuevo.all { it.isDigit() }) {
+                    yyyy = nuevo
+                    errorValidacion = null
+                }
+            }
         }
 
-        CampoEtiquetadoLocal("Correo del tutor:", correoTutor) { correoTutor = it }
-        CampoEtiquetadoLocal("Grado: (Ej. 3A)", grado) { grado = it }
+        CampoEtiquetadoLocal(
+            etiqueta = "Correo del tutor:",
+            valor = correoTutor,
+            placeholderTexto = "tutor@correo.com",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+        ) {
+            correoTutor = it
+            errorValidacion = null
+        }
+
+        CampoEtiquetadoLocal(
+            etiqueta = "Grado: (Ej. 3A)",
+            valor = grado,
+            placeholderTexto = "Ej. 3A"
+        ) {
+            grado = it
+            errorValidacion = null
+        }
+
+        if (errorValidacion != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = errorValidacion.orEmpty(),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFFB91C1C),
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center
+            )
+        }
 
         Spacer(modifier = Modifier.height(20.dp))
         Button(
+            enabled = !guardando,
             onClick = {
+                val matriculaLimpia = matricula.trim().uppercase()
+                val nombresLimpios = nombres.trim()
+                val apPaternoLimpio = apellidoPaterno.trim()
+                val apMaternoLimpio = apellidoMaterno.trim()
+                val correoLimpio = correoTutor.trim().lowercase()
+                val gradoLimpio = normalizarGradoAlumno(grado)
+
+                if (matriculaLimpia.isEmpty()) {
+                    errorValidacion = "Ingresa la matrícula del alumno."
+                    return@Button
+                }
+                if (nombresLimpios.isEmpty() && apPaternoLimpio.isEmpty()) {
+                    errorValidacion = "Ingresa el nombre o apellido del alumno."
+                    return@Button
+                }
+
+                val diaFormateado = dd.trim().takeIf { it.isNotEmpty() }?.padStart(2, '0')
+                val mesFormateado = mm.trim().takeIf { it.isNotEmpty() }?.padStart(2, '0')
+                val anioFormateado = yyyy.trim().takeIf { it.isNotEmpty() }
+
+                val fechaFormateada = if (diaFormateado != null || mesFormateado != null || anioFormateado != null) {
+                    listOf(
+                        diaFormateado ?: "--",
+                        mesFormateado ?: "--",
+                        anioFormateado ?: "----"
+                    ).joinToString("/")
+                } else {
+                    ""
+                }
+
                 scope.launch {
-                    if (nombres.isNotBlank() || matricula.isNotBlank()) {
+                    guardando = true
+                    try {
                         onGuardarAlumno(
                             AlumnoLocal(
-                                matricula = matricula.trim(),
-                                nombres = nombres.trim(),
-                                apellidoMaterno = apellidoMaterno.trim(),
-                                apellidoPaterno = apellidoPaterno.trim(),
-                                fechaNacimiento = "${dd.trim()}/${mm.trim()}/${yyyy.trim()}",
-                                correoTutor = correoTutor.trim(),
-                                grado = grado.trim()
+                                matricula = matriculaLimpia,
+                                nombres = nombresLimpios,
+                                apellidoMaterno = apMaternoLimpio,
+                                apellidoPaterno = apPaternoLimpio,
+                                fechaNacimiento = fechaFormateada,
+                                correoTutor = correoLimpio,
+                                grado = gradoLimpio
                             )
                         )
+
+                        matricula = ""
+                        nombres = ""
+                        apellidoMaterno = ""
+                        apellidoPaterno = ""
+                        dd = ""
+                        mm = ""
+                        yyyy = ""
+                        correoTutor = ""
+                        grado = ""
+                        errorValidacion = null
+                        onRegistrarClick()
+                    } finally {
+                        guardando = false
                     }
-                    onRegistrarClick()
                 }
             },
             shape = RoundedCornerShape(12.dp),
@@ -146,12 +266,20 @@ fun Pantalla6RegistrarAlumno(
                 .height(52.dp)
                 .align(Alignment.CenterHorizontally)
         ) {
-            Text(
-                text = "Registrar",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
+            if (guardando) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                    color = Color.White
+                )
+            } else {
+                Text(
+                    text = "Registrar",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
         }
     }
 }
@@ -160,12 +288,17 @@ fun Pantalla6RegistrarAlumno(
 private fun CampoFechaCorto(
     hint: String,
     valor: String,
+    maxLongitud: Int,
     modifier: Modifier = Modifier,
     onValueChange: (String) -> Unit
 ) {
     OutlinedTextField(
         value = valor,
-        onValueChange = onValueChange,
+        onValueChange = { nuevo ->
+            if (nuevo.length <= maxLongitud) {
+                onValueChange(nuevo)
+            }
+        },
         placeholder = {
             Text(
                 text = hint,
@@ -175,6 +308,7 @@ private fun CampoFechaCorto(
             )
         },
         singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         shape = RoundedCornerShape(12.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = Color.White,

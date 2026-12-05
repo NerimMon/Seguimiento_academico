@@ -11,8 +11,11 @@ import com.agnr.seguimientoacademico.RolUsuario
 import com.agnr.seguimientoacademico.data.repository.SeguimientoRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Database(
     entities = [
@@ -26,9 +29,10 @@ import kotlinx.coroutines.launch
         ReporteActividadEntidad::class,
         RecadoGrupalEntidad::class,
         JuntaTutorEntidad::class,
-        CitaTutorEntidad::class
+        CitaTutorEntidad::class,
+        AvisoGeneralEntidad::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(ConvertidoresRoom::class)
@@ -40,9 +44,12 @@ abstract class SeguimientoDatabase : RoomDatabase() {
     abstract fun tutorDao(): TutorDao
     abstract fun grupoDao(): GrupoDao
     abstract fun operacionProfesorDao(): OperacionProfesorDao
+    abstract fun avisoGeneralDao(): AvisoGeneralDao
 
     companion object {
         private const val TAG = "SeguimientoDatabase"
+        private val seedMutex = Mutex()
+        private val dbScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         @Volatile
         private var INSTANCIA: SeguimientoDatabase? = null
@@ -60,7 +67,7 @@ abstract class SeguimientoDatabase : RoomDatabase() {
                         .addCallback(object : Callback() {
                             override fun onCreate(db: SupportSQLiteDatabase) {
                                 super.onCreate(db)
-                                CoroutineScope(Dispatchers.IO).launch {
+                                dbScope.launch {
                                     asegurarDatosIniciales(nuevaInstancia, subirAFirestore = true)
                                 }
                             }
@@ -76,18 +83,20 @@ abstract class SeguimientoDatabase : RoomDatabase() {
             db: SeguimientoDatabase,
             subirAFirestore: Boolean = true
         ) {
-            val usuariosActuales = db.usuarioDao().observarUsuarios().first()
-            if (usuariosActuales.isEmpty()) {
-                poblarDatosIniciales(db, subirAFirestore = subirAFirestore)
-            } else if (subirAFirestore) {
-                subirInstanciaAFirestore(db)
+            seedMutex.withLock {
+                val usuariosActuales = db.usuarioDao().observarUsuarios().first()
+                if (usuariosActuales.isEmpty()) {
+                    poblarDatosIniciales(db, subirAFirestore = subirAFirestore)
+                } else if (subirAFirestore) {
+                    subirInstanciaAFirestore(db)
+                }
             }
         }
 
         suspend fun subirInstanciaAFirestore(db: SeguimientoDatabase) {
             try {
                 val repo = SeguimientoRepository(db)
-                repo.subirDatosActualesAFirestore()
+                repo.subirDatosActualesAFirestore().getOrThrow()
             } catch (e: Exception) {
                 Log.w(TAG, "No se pudo subir la instancia a Firestore (sin red o pendiente)", e)
             }
@@ -257,7 +266,7 @@ abstract class SeguimientoDatabase : RoomDatabase() {
             db.operacionProfesorDao().insertarJunta(
                 JuntaTutorEntidad(
                     titulo = "Entrega de boletas y seguimiento del 1er parcial",
-                    grupo = "Grupo 3A",
+                    grupo = "3A",
                     fechaHora = "28/11/2026 · 08:30 hrs",
                     aula = "Salón 12",
                     pendienteSync = marcaPendiente
@@ -272,6 +281,18 @@ abstract class SeguimientoDatabase : RoomDatabase() {
                     horarioSolicitado = "Jueves 26/11 · 13:30 hrs",
                     estado = "Pendiente",
                     pendienteSync = marcaPendiente
+                )
+            )
+
+            db.avisoGeneralDao().insertarTodos(
+                listOf(
+                    AvisoGeneralEntidad(
+                        titulo = "Bienvenida al ciclo escolar y avisos generales",
+                        mensaje = "Recuerden revisar las fechas de juntas y entregas académicas en la aplicación.",
+                        destinatarios = "Todos",
+                        autor = "Roberto Guzmán (Director)",
+                        pendienteSync = marcaPendiente
+                    )
                 )
             )
 

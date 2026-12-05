@@ -66,7 +66,7 @@ fun PantallaTutorProfesores(
                     it.equals(nombreCompleto, ignoreCase = true) ||
                             it.equals(prof.numeroEmpleado, ignoreCase = true)
                 }
-            }?.grupo ?: grupos.firstOrNull()?.grupo.orEmpty()
+            }?.grupo.orEmpty().ifBlank { "Sin asignar" }
 
             ProfesorTutorInfo(
                 nombre = nombreCompleto,
@@ -78,11 +78,12 @@ fun PantallaTutorProfesores(
     }
 
     val filtrados = remember(listaProfesores, busqueda) {
+        val termino = busqueda.trim()
         listaProfesores.filter {
-            busqueda.isBlank() ||
-                    it.nombre.contains(busqueda, ignoreCase = true) ||
-                    it.materia.contains(busqueda, ignoreCase = true) ||
-                    it.grupo.contains(busqueda, ignoreCase = true)
+            termino.isBlank() ||
+                    it.nombre.contains(termino, ignoreCase = true) ||
+                    it.materia.contains(termino, ignoreCase = true) ||
+                    it.grupo.contains(termino, ignoreCase = true)
         }
     }
 
@@ -119,7 +120,7 @@ fun PantallaTutorProfesores(
             trailingIcon = {
                 if (busqueda.isNotEmpty()) {
                     IconButton(onClick = { busqueda = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = null, tint = Color(0xFF64748B))
+                        Icon(Icons.Default.Close, contentDescription = "Limpiar búsqueda", tint = Color(0xFF64748B))
                     }
                 }
             },
@@ -191,7 +192,7 @@ fun PantallaTutorProfesores(
                         Column(horizontalAlignment = Alignment.End) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Ver más",
+                                contentDescription = null,
                                 tint = azulOscuro
                             )
                             Text(
@@ -218,6 +219,11 @@ fun PantallaTutorDetalleProfesor(
     val fondo = Color(0xFFF5F8FB)
     val azulOscuro = Color(0xFF15395B)
     val azulClaro = Color(0xFFDCE6F1)
+
+    val nombreMostrar = profesor.nombre.ifBlank { "Profesor no especificado" }
+    val grupoMostrar = profesor.grupo.ifBlank { "Sin asignar" }
+    val turnoMostrar = profesor.turno.ifBlank { "Matutino" }
+    val materiaMostrar = profesor.materia.ifBlank { "General" }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -250,7 +256,7 @@ fun PantallaTutorDetalleProfesor(
         ) {
             Icon(
                 imageVector = Icons.Default.Person,
-                contentDescription = profesor.nombre,
+                contentDescription = nombreMostrar,
                 tint = azulOscuro,
                 modifier = Modifier.size(64.dp)
             )
@@ -276,14 +282,14 @@ fun PantallaTutorDetalleProfesor(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = profesor.nombre,
+                    text = nombreMostrar,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF1A202C)
                 )
-                Text(text = "Grupo: ${profesor.grupo}", color = Color(0xFF334155))
-                Text(text = "Turno: ${profesor.turno}", color = Color(0xFF334155))
-                Text(text = "Materia: ${profesor.materia}", color = Color(0xFF334155))
+                Text(text = "Grupo: $grupoMostrar", color = Color(0xFF334155))
+                Text(text = "Turno: $turnoMostrar", color = Color(0xFF334155))
+                Text(text = "Materia: $materiaMostrar", color = Color(0xFF334155))
             }
         }
 

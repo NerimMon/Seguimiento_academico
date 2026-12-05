@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -37,6 +38,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
+private fun normalizarNombreGrupo(valor: String): String =
+    valor.removePrefix("Grupo ")
+        .replace("°", "")
+        .replace(" ", "")
+        .trim()
+        .uppercase()
+
 @Composable
 fun Pantalla6RegistrarGrupo(
     onGuardarGrupo: suspend (GrupoLocal) -> Unit = {},
@@ -50,6 +58,8 @@ fun Pantalla6RegistrarGrupo(
 
     var grupo by remember { mutableStateOf("") }
     val listaProfesores = remember { mutableStateListOf("") }
+    var errorValidacion by remember { mutableStateOf<String?>(null) }
+    var guardando by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -58,22 +68,6 @@ fun Pantalla6RegistrarGrupo(
             .verticalScroll(rememberScrollState())
             .padding(20.dp)
     ) {
-        Text(
-            text = "Perfil",
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFF1A202C),
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center
-        )
-        Text(
-            text = "Director",
-            fontSize = 15.sp,
-            color = Color(0xFF64748B),
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center
-        )
-
         BarraSuperiorPantalla(
             tituloSeccion = "Perfil",
             esCuestionario = true,
@@ -81,7 +75,7 @@ fun Pantalla6RegistrarGrupo(
             onRegresarConfirmado = onRegresar
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = "Registrar grupo",
             fontSize = 18.sp,
@@ -91,12 +85,24 @@ fun Pantalla6RegistrarGrupo(
             textAlign = TextAlign.Center
         )
 
-        CampoEtiquetadoLocal("grupo (ej. 3A)", grupo) { grupo = it }
+        CampoEtiquetadoLocal(
+            etiqueta = "grupo (ej. 3A)",
+            valor = grupo,
+            placeholderTexto = "Ej. 3A"
+        ) {
+            grupo = it
+            errorValidacion = null
+        }
 
         listaProfesores.forEachIndexed { indice, valorProfesor ->
             val etiqueta = if (indice == 0) "Profesores" else "Profesores ${indice + 1}"
-            CampoEtiquetadoLocal(etiqueta, valorProfesor) { nuevoTexto ->
+            CampoEtiquetadoLocal(
+                etiqueta = etiqueta,
+                valor = valorProfesor,
+                placeholderTexto = "Nombre del profesor"
+            ) { nuevoTexto ->
                 listaProfesores[indice] = nuevoTexto
+                errorValidacion = null
             }
         }
 
@@ -110,7 +116,7 @@ fun Pantalla6RegistrarGrupo(
             ) {
                 Icon(
                     imageVector = Icons.Default.AddCircleOutline,
-                    contentDescription = "Agregar campo",
+                    contentDescription = "Agregar campo de profesor",
                     tint = azulOscuro,
                     modifier = Modifier.size(36.dp)
                 )
@@ -123,7 +129,7 @@ fun Pantalla6RegistrarGrupo(
                 ) {
                     Icon(
                         imageVector = Icons.Default.RemoveCircleOutline,
-                        contentDescription = "Quitar campo",
+                        contentDescription = "Quitar campo de profesor",
                         tint = Color(0xFF64748B),
                         modifier = Modifier.size(36.dp)
                     )
@@ -131,20 +137,50 @@ fun Pantalla6RegistrarGrupo(
             }
         }
 
+        if (errorValidacion != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = errorValidacion.orEmpty(),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFFB91C1C),
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center
+            )
+        }
+
         Spacer(modifier = Modifier.height(12.dp))
         Button(
+            enabled = !guardando,
             onClick = {
-                val profesLimpios = listaProfesores.map { it.trim() }.filter { it.isNotEmpty() }
+                val grupoLimpio = normalizarNombreGrupo(grupo)
+                if (grupoLimpio.isEmpty()) {
+                    errorValidacion = "Ingresa el nombre o clave del grupo (ej. 3A)."
+                    return@Button
+                }
+
+                val profesLimpios = listaProfesores
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+
                 scope.launch {
-                    if (grupo.isNotBlank()) {
+                    guardando = true
+                    try {
                         onGuardarGrupo(
                             GrupoLocal(
-                                grupo = grupo.trim(),
+                                grupo = grupoLimpio,
                                 profesores = profesLimpios
                             )
                         )
+                        grupo = ""
+                        listaProfesores.clear()
+                        listaProfesores.add("")
+                        errorValidacion = null
+                        onRegistrarClick()
+                    } finally {
+                        guardando = false
                     }
-                    onRegistrarClick()
                 }
             },
             shape = RoundedCornerShape(12.dp),
@@ -154,12 +190,20 @@ fun Pantalla6RegistrarGrupo(
                 .height(52.dp)
                 .align(Alignment.CenterHorizontally)
         ) {
-            Text(
-                text = "Registrar",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
+            if (guardando) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                    color = Color.White
+                )
+            } else {
+                Text(
+                    text = "Registrar",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
         }
     }
 }

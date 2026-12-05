@@ -2,7 +2,18 @@ package com.agnr.seguimientoacademico.profesores
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -12,8 +23,29 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,10 +118,7 @@ fun PantallaProfesorAsistencia(
 
     val alumnosGrupo = remember(grupoSeleccionado, alumnos) {
         val objetivo = normalizarGrupo(grupoSeleccionado)
-        val filtrados = alumnos.filter {
-            normalizarGrupo(it.grado) == objetivo
-        }
-        filtrados.ifEmpty { alumnos }
+        alumnos.filter { normalizarGrupo(it.grado) == objetivo }
     }
 
     val asistencias = remember { mutableStateMapOf<String, EstadoAsistencia>() }
@@ -103,12 +132,16 @@ fun PantallaProfesorAsistencia(
             .map { it.copy(fecha = it.fecha.trim(), matriculaAlumno = it.matriculaAlumno.trim()) }
             .associateBy { "${it.fecha}_${it.matriculaAlumno}" }
             .values
-            .sortedWith(compareByDescending<RegistroAsistenciaHistorial> { it.fecha }.thenBy { it.matriculaAlumno })
+            .sortedWith(
+                compareByDescending<RegistroAsistenciaHistorial> { it.fecha }
+                    .thenBy { it.matriculaAlumno }
+            )
     }
 
     LaunchedEffect(grupoSeleccionado, fechaActual, alumnosGrupo) {
-        val guardadas = onCargarAsistencia(grupoSeleccionado, fechaActual)
+        guardadoExitoso = false
         asistencias.clear()
+        val guardadas = onCargarAsistencia(grupoSeleccionado, fechaActual)
         alumnosGrupo.forEach { alumno ->
             asistencias[alumno.matricula] = guardadas[alumno.matricula] ?: EstadoAsistencia.PRESENTE
         }
@@ -117,7 +150,11 @@ fun PantallaProfesorAsistencia(
 
     val nombrePorMatricula = remember(alumnos) {
         alumnos.associate { alumno ->
-            alumno.matricula to "${alumno.nombres} ${alumno.apellidoPaterno} ${alumno.apellidoMaterno}".trim()
+            val nombreCompleto = listOf(alumno.nombres, alumno.apellidoPaterno, alumno.apellidoMaterno)
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+                .ifBlank { alumno.matricula }
+            alumno.matricula.trim() to nombreCompleto
         }
     }
 
@@ -173,15 +210,18 @@ fun PantallaProfesorAsistencia(
                         )
                     }
                     Button(
-                        enabled = !guardando,
+                        enabled = !guardando && alumnosGrupo.isNotEmpty(),
                         onClick = {
                             scope.launch {
                                 guardando = true
                                 try {
+                                    val mapaAEnviar = alumnosGrupo.associate { alumno ->
+                                        alumno.matricula to (asistencias[alumno.matricula] ?: EstadoAsistencia.PRESENTE)
+                                    }
                                     onGuardarAsistencia(
                                         grupoSeleccionado,
                                         fechaActual,
-                                        asistencias.toMap()
+                                        mapaAEnviar
                                     )
                                     refrescarHistorial()
                                     guardadoExitoso = true
@@ -259,58 +299,83 @@ fun PantallaProfesorAsistencia(
             }
 
             LazyColumn(
+                modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 16.dp)
             ) {
-                items(alumnosGrupo, key = { it.matricula }) { alumno ->
-                    val estadoActual = asistencias[alumno.matricula] ?: EstadoAsistencia.PRESENTE
-                    Card(
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                if (alumnosGrupo.isEmpty()) {
+                    item(key = "sin_alumnos_$grupoSeleccionado") {
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${alumno.nombres} ${alumno.apellidoPaterno} ${alumno.apellidoMaterno}",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextoOscuro
-                                )
-                                Text(
-                                    text = "Matrícula: ${alumno.matricula}",
-                                    fontSize = 12.sp,
-                                    color = TextoSecundario
-                                )
-                            }
+                            Text(
+                                text = "No hay alumnos registrados en el Grupo $grupoSeleccionado.",
+                                fontSize = 13.sp,
+                                color = TextoSecundario,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(
+                        items = alumnosGrupo,
+                        key = { "${it.matricula}_${it.nombres}_${it.apellidoPaterno}" }
+                    ) { alumno ->
+                        val estadoActual = asistencias[alumno.matricula] ?: EstadoAsistencia.PRESENTE
+                        val nombreAlumno = listOf(alumno.nombres, alumno.apellidoPaterno, alumno.apellidoMaterno)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" ")
+                            .ifBlank { alumno.matricula }
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                EstadoAsistencia.entries.forEach { estado ->
-                                    val activo = estadoActual == estado
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (activo) estado.color else Color(0xFFE2E8F0)
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = nombreAlumno,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextoOscuro
+                                    )
+                                    Text(
+                                        text = "Matrícula: ${alumno.matricula}",
+                                        fontSize = 12.sp,
+                                        color = TextoSecundario
+                                    )
+                                }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    EstadoAsistencia.entries.forEach { estado ->
+                                        val activo = estadoActual == estado
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (activo) estado.color else Color(0xFFE2E8F0)
+                                                )
+                                                .clickable {
+                                                    asistencias[alumno.matricula] = estado
+                                                    guardadoExitoso = false
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = estado.sigla,
+                                                color = if (activo) Color.White else TextoOscuro,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp
                                             )
-                                            .clickable {
-                                                asistencias[alumno.matricula] = estado
-                                                guardadoExitoso = false
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = estado.sigla,
-                                            color = if (activo) Color.White else TextoOscuro,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp
-                                        )
+                                        }
                                     }
                                 }
                             }

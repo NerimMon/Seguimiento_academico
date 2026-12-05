@@ -5,10 +5,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface UsuarioDao {
-    @Query("SELECT * FROM usuarios WHERE usuario = :usuario AND contrasena = :contrasena LIMIT 1")
+    @Query("SELECT * FROM usuarios WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(:usuario)) AND contrasena = :contrasena LIMIT 1")
     suspend fun autenticar(usuario: String, contrasena: String): UsuarioEntidad?
 
-    @Query("SELECT * FROM usuarios")
+    @Query("SELECT * FROM usuarios ORDER BY nombre ASC, usuario ASC")
     fun observarUsuarios(): Flow<List<UsuarioEntidad>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -92,13 +92,13 @@ interface OperacionProfesorDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarAsistencias(registros: List<AsistenciaEntidad>)
 
-    @Query("SELECT * FROM asistencias WHERE grupo = :grupo AND fecha = :fecha")
+    @Query("SELECT * FROM asistencias WHERE grupo = :grupo AND fecha = :fecha ORDER BY matriculaAlumno ASC")
     suspend fun obtenerAsistencias(grupo: String, fecha: String): List<AsistenciaEntidad>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarCalificaciones(registros: List<CalificacionEntidad>)
 
-    @Query("SELECT * FROM calificaciones WHERE grupo = :grupo AND parcial = :parcial")
+    @Query("SELECT * FROM calificaciones WHERE grupo = :grupo AND parcial = :parcial ORDER BY matriculaAlumno ASC")
     suspend fun obtenerCalificaciones(grupo: String, parcial: String): List<CalificacionEntidad>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -107,7 +107,7 @@ interface OperacionProfesorDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarReportes(reportes: List<ReporteActividadEntidad>)
 
-    @Query("SELECT * FROM reportes_actividad ORDER BY fechaRegistro DESC")
+    @Query("SELECT * FROM reportes_actividad ORDER BY fechaRegistro DESC, id DESC")
     fun observarReportes(): Flow<List<ReporteActividadEntidad>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -116,7 +116,7 @@ interface OperacionProfesorDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarRecados(recados: List<RecadoGrupalEntidad>)
 
-    @Query("SELECT * FROM recados_grupales ORDER BY fechaEnvio DESC")
+    @Query("SELECT * FROM recados_grupales ORDER BY fechaEnvio DESC, id DESC")
     fun observarRecados(): Flow<List<RecadoGrupalEntidad>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -127,6 +127,9 @@ interface OperacionProfesorDao {
 
     @Query("SELECT * FROM juntas_tutores ORDER BY id DESC")
     fun observarJuntas(): Flow<List<JuntaTutorEntidad>>
+
+    @Query("SELECT * FROM citas_tutores WHERE alumno = :alumno AND horarioSolicitado = :horario LIMIT 1")
+    suspend fun obtenerCitaPorAlumnoYHorario(alumno: String, horario: String): CitaTutorEntidad?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCita(cita: CitaTutorEntidad)
@@ -140,6 +143,27 @@ interface OperacionProfesorDao {
     @Query("SELECT * FROM asistencias WHERE grupo = :grupo ORDER BY fecha DESC, matriculaAlumno ASC")
     suspend fun obtenerAsistenciasPorGrupo(grupo: String): List<AsistenciaEntidad>
 
-    @Query("SELECT * FROM calificaciones WHERE grupo = :grupo")
+    @Query("SELECT * FROM calificaciones WHERE grupo = :grupo ORDER BY parcial ASC, matriculaAlumno ASC")
     suspend fun obtenerCalificacionesPorGrupo(grupo: String): List<CalificacionEntidad>
+}
+
+@Dao
+interface AvisoGeneralDao {
+    @Query("SELECT * FROM avisos_generales ORDER BY fechaPublicacion DESC, id DESC")
+    fun observarAvisos(): Flow<List<AvisoGeneralEntidad>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertar(aviso: AvisoGeneralEntidad): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertarTodos(avisos: List<AvisoGeneralEntidad>)
+
+    @Query("SELECT * FROM avisos_generales WHERE pendienteSync = 1 ORDER BY fechaPublicacion ASC, id ASC")
+    suspend fun obtenerPendientes(): List<AvisoGeneralEntidad>
+
+    @Query("UPDATE avisos_generales SET pendienteSync = 0, ultimaActualizacion = :ultimaActualizacion WHERE id = :id")
+    suspend fun marcarSincronizado(
+        id: Long,
+        ultimaActualizacion: Long = System.currentTimeMillis()
+    )
 }

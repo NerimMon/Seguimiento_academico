@@ -2,16 +2,55 @@ package com.agnr.seguimientoacademico.profesores
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,36 +103,71 @@ fun PantallaProfesorInicio(
     onAbrirMenu: () -> Unit,
     onCerrarSesion: () -> Unit
 ) {
-    val nombreMostrado = usuario?.nombre?.takeIf { it.isNotBlank() } ?: "Laura Ramírez"
+    val nombreMostrado = usuario?.nombre?.takeIf { it.isNotBlank() }
+        ?: usuario?.usuario?.takeIf { it.isNotBlank() }
+        ?: "Laura Ramírez"
 
-    val profesorEncontrado = remember(nombreMostrado, profesores) {
+    val profesorEncontrado = remember(nombreMostrado, usuario?.usuario, profesores) {
+        val claveUsuario = usuario?.usuario?.trim().orEmpty()
         profesores.find { prof ->
-            val nombreCompleto = "${prof.nombres} ${prof.apellidoPaterno} ${prof.apellidoMaterno}".trim()
-            val nombreCorto = "${prof.nombres} ${prof.apellidoPaterno}".trim()
+            val nombreCompleto = listOf(prof.nombres, prof.apellidoPaterno, prof.apellidoMaterno)
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+            val nombreCorto = listOf(prof.nombres, prof.apellidoPaterno)
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+
             nombreMostrado.equals(nombreCompleto, ignoreCase = true) ||
                     nombreMostrado.equals(nombreCorto, ignoreCase = true) ||
-                    nombreMostrado.equals(prof.nombres, ignoreCase = true)
+                    (prof.nombres.isNotBlank() && nombreMostrado.equals(prof.nombres, ignoreCase = true)) ||
+                    (claveUsuario.isNotBlank() && (
+                            prof.numeroEmpleado.equals(claveUsuario, ignoreCase = true) ||
+                                    prof.correo.equals(claveUsuario, ignoreCase = true)
+                            ))
         }
     }
 
-    val especialidad = profesorEncontrado?.materias?.substringBefore(",")?.trim()
+    val especialidad = profesorEncontrado?.materias
+        ?.substringBefore(",")
+        ?.trim()
+        ?.ifBlank { "General" }
         ?: "Matemáticas"
-    val idUsuario = usuario?.usuario?.uppercase() ?: "MAESTRO1"
-    val numEmpleado = profesorEncontrado?.numeroEmpleado ?: "EMP-101"
+
+    val idUsuario = usuario?.usuario?.trim()?.uppercase()?.ifBlank { "MAESTRO1" } ?: "MAESTRO1"
+    val numEmpleado = profesorEncontrado?.numeroEmpleado?.ifBlank { "EMP-101" } ?: "EMP-101"
     val institucion = "INST001"
 
-    val gruposAsignados = remember(nombreMostrado, especialidad, grupos) {
-        val filtrados = grupos.filter { g ->
-            g.profesores.any { p ->
-                p.contains(nombreMostrado, ignoreCase = true) ||
-                        nombreMostrado.contains(p.substringBefore(" "), ignoreCase = true)
+    val gruposAsignados = remember(nombreMostrado, profesorEncontrado, especialidad, grupos) {
+        val candidatosIdentidad = listOfNotNull(
+            nombreMostrado.takeIf { it.isNotBlank() },
+            profesorEncontrado?.numeroEmpleado?.takeIf { it.isNotBlank() },
+            profesorEncontrado?.let {
+                listOf(it.nombres, it.apellidoPaterno, it.apellidoMaterno)
+                    .filter { parte -> parte.isNotBlank() }
+                    .joinToString(" ")
+            }?.takeIf { it.isNotBlank() }
+        ).distinct()
+
+        val filtrados = grupos.filter { grupoLocal ->
+            grupoLocal.profesores.any { asignado ->
+                candidatosIdentidad.any { ref ->
+                    asignado.equals(ref, ignoreCase = true) ||
+                            asignado.contains(ref, ignoreCase = true) ||
+                            ref.contains(asignado, ignoreCase = true)
+                }
             }
         }
-        val base = filtrados.ifEmpty { grupos }
-        base.mapIndexed { index, grupoLocal ->
+
+        filtrados.mapIndexed { index, grupoLocal ->
+            val codigoLimpio = grupoLocal.grupo.trim()
+            val etiquetaGrupo = if (codigoLimpio.startsWith("Grupo", ignoreCase = true)) {
+                codigoLimpio
+            } else {
+                "Grupo $codigoLimpio"
+            }
             GrupoProfesor(
-                id = (index + 1).toString(),
-                nombre = "Grupo ${grupoLocal.grupo}",
+                id = codigoLimpio.ifBlank { (index + 1).toString() },
+                nombre = etiquetaGrupo,
                 materia = especialidad
             )
         }
@@ -200,7 +274,7 @@ fun PantallaProfesorInicio(
                 especialidad = especialidad,
                 idUsuario = idUsuario,
                 numEmpleado = numEmpleado,
-                institucion = institucion,
+                institucion = institucion
             )
 
             Row(
@@ -246,7 +320,7 @@ private fun TarjetaDetallesProfesor(
     especialidad: String,
     idUsuario: String,
     numEmpleado: String,
-    institucion: String,
+    institucion: String
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -372,36 +446,45 @@ private fun TarjetaGrupos(
                 )
             }
 
-            grupos.forEach { grupo ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(AzulGrupoBg)
-                        .clickable { onGrupoClick(grupo) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = grupo.nombre,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextoOscuro
-                        )
-                        Text(
-                            text = "(${grupo.materia})",
-                            fontSize = 11.sp,
-                            color = TextoSecundario
+            if (grupos.isEmpty()) {
+                Text(
+                    text = "Sin grupos asignados aún.",
+                    fontSize = 12.sp,
+                    color = TextoSecundario,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+            } else {
+                grupos.forEach { grupo ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(AzulGrupoBg)
+                            .clickable { onGrupoClick(grupo) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = grupo.nombre,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextoOscuro
+                            )
+                            Text(
+                                text = "(${grupo.materia})",
+                                fontSize = 11.sp,
+                                color = TextoSecundario
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Ver grupo",
+                            tint = AzulMarino,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Ver grupo",
-                        tint = AzulMarino,
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
             }
         }
@@ -452,14 +535,16 @@ private fun TarjetaAccionesRapidas(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 BotonAccionCircular(
+                    modifier = Modifier.weight(1f),
                     icono = Icons.Default.CheckCircle,
                     texto = "Asistencia",
                     onClick = onAsistenciaClick
                 )
                 BotonAccionCircular(
+                    modifier = Modifier.weight(1f),
                     icono = Icons.Default.EditNote,
                     texto = "Registrar\nCalificaciones",
                     onClick = onCalificacionesClick
@@ -468,14 +553,16 @@ private fun TarjetaAccionesRapidas(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 BotonAccionCircular(
+                    modifier = Modifier.weight(1f),
                     icono = Icons.Default.Email,
                     texto = "Recado\nGrupal",
                     onClick = onRecadoGrupalClick
                 )
                 BotonAccionCircular(
+                    modifier = Modifier.weight(1f),
                     icono = Icons.Default.Assessment,
                     texto = "Reporte\nActividad",
                     onClick = onReporteActividadClick
@@ -487,14 +574,13 @@ private fun TarjetaAccionesRapidas(
 
 @Composable
 private fun BotonAccionCircular(
+    modifier: Modifier = Modifier,
     icono: ImageVector,
     texto: String,
     onClick: () -> Unit
 ) {
     Column(
-        modifier = Modifier
-            .width(72.dp)
-            .clickable { onClick() },
+        modifier = modifier.clickable { onClick() },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(

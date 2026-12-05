@@ -1,75 +1,80 @@
 package com.agnr.seguimientoacademico.profesores
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.PostAdd
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.agnr.seguimientoacademico.AlumnoLocal
+import com.agnr.seguimientoacademico.BarraSuperiorPantalla
 import kotlinx.coroutines.launch
-
-private val FondoPantalla = Color(0xFFF0F4F8)
-private val AzulMarino = Color(0xFF284361)
-private val TextoOscuro = Color(0xFF1E293B)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PantallaProfesorReporteActividad(
-    alumnos: List<AlumnoLocal> = emptyList(),
-    onGuardarReporte: suspend (String, String, String, String) -> Unit = { _, _, _, _ -> },
-    onAbrirMenu: () -> Unit = {},
-    onRegresar: () -> Unit = {}
+    alumnos: List<AlumnoLocal>,
+    onGuardarReporte: suspend (
+        tipo: String,
+        alumnoNombre: String,
+        titulo: String,
+        observaciones: String,
+        fechaRegistro: Long
+    ) -> Boolean = { _, _, _, _, _ -> true },
+    onAbrirMenu: () -> Unit,
+    onRegresar: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val tiposReporte = listOf("Tarea / Actividad", "Participación", "Conducta / Incidencia")
-
-    val nombresAlumnos = remember(alumnos) {
-        alumnos.map { "${it.nombres} ${it.apellidoPaterno}".trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
+    val tiposReporte = remember { listOf("Avance académico", "Conducta", "Participación") }
+    val opcionesAlumno = remember(alumnos) {
+        alumnos.map { alumno ->
+            val nombreCompleto = "${alumno.nombres} ${alumno.apellidoPaterno} ${alumno.apellidoMaterno}"
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            "$nombreCompleto (${alumno.grado})"
+        }
     }
 
     var tipoSeleccionado by remember { mutableStateOf(tiposReporte.first()) }
-    var alumnoSeleccionado by remember(nombresAlumnos) {
-        mutableStateOf(nombresAlumnos.firstOrNull() ?: "Sofía Mendoza")
+    var menuTipoAbierto by remember { mutableStateOf(false) }
+
+    var alumnoSeleccionado by remember(opcionesAlumno) {
+        mutableStateOf(opcionesAlumno.firstOrNull().orEmpty())
     }
-    var tituloActividad by remember { mutableStateOf("") }
+    var menuAlumnoAbierto by remember { mutableStateOf(false) }
+
+    var titulo by remember { mutableStateOf("") }
     var observaciones by remember { mutableStateOf("") }
-    var registrado by remember { mutableStateOf(false) }
+    var guardando by remember { mutableStateOf(false) }
+    var mensajeEstado by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
-        containerColor = FondoPantalla,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White),
-                navigationIcon = {
-                    IconButton(onClick = onRegresar) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Regresar", tint = TextoOscuro)
-                    }
-                },
-                title = {
-                    Text(
-                        text = "Reporte de Actividad",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextoOscuro
-                    )
-                },
-                actions = {
-                    IconButton(onClick = onAbrirMenu) {
-                        Icon(Icons.Default.Menu, "Menú", tint = TextoOscuro)
-                    }
-                }
+            BarraSuperiorPantalla(
+                tituloSeccion = "Reporte de actividad",
+                esCuestionario = true,
+                onAbrirMenu = onAbrirMenu,
+                onRegresarConfirmado = onRegresar
             )
         }
     ) { paddingValues ->
@@ -78,106 +83,143 @@ fun PantallaProfesorReporteActividad(
                 .fillMaxSize()
                 .padding(paddingValues)
                 .verticalScroll(rememberScrollState())
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White)
+            ExposedDropdownMenuBox(
+                expanded = menuTipoAbierto,
+                onExpandedChange = { menuTipoAbierto = !menuTipoAbierto }
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                OutlinedTextField(
+                    value = tipoSeleccionado,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Tipo de reporte") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuTipoAbierto) },
+                    modifier = Modifier
+                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        .fillMaxWidth()
+                )
+                DropdownMenu(
+                    expanded = menuTipoAbierto,
+                    onDismissRequest = { menuTipoAbierto = false }
                 ) {
-                    Text("Tipo de reporte", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextoOscuro)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        tiposReporte.forEach { tipo ->
-                            FilterChip(
-                                selected = tipo == tipoSeleccionado,
-                                onClick = {
-                                    tipoSeleccionado = tipo
-                                    registrado = false
-                                },
-                                label = { Text(tipo) }
-                            )
-                        }
-                    }
-
-                    Text("Alumno", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextoOscuro)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        nombresAlumnos.forEach { nombre ->
-                            FilterChip(
-                                selected = nombre == alumnoSeleccionado,
-                                onClick = {
-                                    alumnoSeleccionado = nombre
-                                    registrado = false
-                                },
-                                label = { Text(nombre) }
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = tituloActividad,
-                        onValueChange = {
-                            tituloActividad = it
-                            registrado = false
-                        },
-                        label = { Text("Título de actividad o motivo") },
-                        placeholder = { Text("Ej. Entrega de guía de fracciones") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-
-                    OutlinedTextField(
-                        value = observaciones,
-                        onValueChange = {
-                            observaciones = it
-                            registrado = false
-                        },
-                        label = { Text("Observaciones para el tutor") },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(130.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-
-                    if (registrado) {
-                        Text(
-                            text = "Reporte guardado para $alumnoSeleccionado.",
-                            color = Color(0xFF16A34A),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
+                    tiposReporte.forEach { tipo ->
+                        DropdownMenuItem(
+                            text = { Text(tipo) },
+                            onClick = {
+                                tipoSeleccionado = tipo
+                                menuTipoAbierto = false
+                            }
                         )
                     }
+                }
+            }
 
-                    Button(
-                        onClick = {
-                            val tituloLimpio = tituloActividad.trim()
-                            if (tituloLimpio.isNotBlank()) {
-                                scope.launch {
-                                    onGuardarReporte(
-                                        tipoSeleccionado,
-                                        alumnoSeleccionado,
-                                        tituloLimpio,
-                                        observaciones.trim()
-                                    )
-                                    registrado = true
-                                }
-                            }
-                        },
+            if (opcionesAlumno.isNotEmpty()) {
+                ExposedDropdownMenuBox(
+                    expanded = menuAlumnoAbierto,
+                    onExpandedChange = { menuAlumnoAbierto = !menuAlumnoAbierto }
+                ) {
+                    OutlinedTextField(
+                        value = alumnoSeleccionado,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Alumno") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuAlumnoAbierto) },
                         modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                             .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = AzulMarino)
+                    )
+                    DropdownMenu(
+                        expanded = menuAlumnoAbierto,
+                        onDismissRequest = { menuAlumnoAbierto = false }
                     ) {
-                        Icon(Icons.Default.PostAdd, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Registrar Reporte", fontWeight = FontWeight.Bold)
+                        opcionesAlumno.forEach { opcion ->
+                            DropdownMenuItem(
+                                text = { Text(opcion) },
+                                onClick = {
+                                    alumnoSeleccionado = opcion
+                                    menuAlumnoAbierto = false
+                                }
+                            )
+                        }
                     }
                 }
+            } else {
+                OutlinedTextField(
+                    value = alumnoSeleccionado,
+                    onValueChange = { alumnoSeleccionado = it },
+                    label = { Text("Nombre del alumno") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            OutlinedTextField(
+                value = titulo,
+                onValueChange = {
+                    titulo = it
+                    mensajeEstado = null
+                },
+                label = { Text("Título del reporte") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = observaciones,
+                onValueChange = {
+                    observaciones = it
+                    mensajeEstado = null
+                },
+                label = { Text("Observaciones") },
+                minLines = 4,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (mensajeEstado != null) {
+                Text(
+                    text = mensajeEstado!!,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            Button(
+                enabled = !guardando,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val tituloLimpio = titulo.trim()
+                    val obsLimpias = observaciones.trim()
+                    if (tituloLimpio.isEmpty() || obsLimpias.isEmpty()) {
+                        mensajeEstado = "Completa el título y las observaciones."
+                        return@Button
+                    }
+
+                    guardando = true
+                    scope.launch {
+                        try {
+                            val ok = onGuardarReporte(
+                                tipoSeleccionado,
+                                alumnoSeleccionado.trim(),
+                                tituloLimpio,
+                                obsLimpias,
+                                System.currentTimeMillis()
+                            )
+                            mensajeEstado = if (ok) {
+                                "Reporte guardado y sincronizado."
+                            } else {
+                                "Reporte guardado localmente pendiente de sync."
+                            }
+                            titulo = ""
+                            observaciones = ""
+                        } finally {
+                            guardando = false
+                        }
+                    }
+                }
+            ) {
+                Text(if (guardando) "Guardando..." else "Guardar reporte")
             }
         }
     }
