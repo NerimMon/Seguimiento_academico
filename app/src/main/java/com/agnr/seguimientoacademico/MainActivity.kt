@@ -30,6 +30,7 @@ import com.agnr.seguimientoacademico.data.repository.SeguimientoRepository
 import com.agnr.seguimientoacademico.profesores.EstadoAsistencia
 import com.agnr.seguimientoacademico.profesores.GrupoProfesor
 import com.agnr.seguimientoacademico.profesores.PantallaProfesorAsistencia
+import com.agnr.seguimientoacademico.profesores.PantallaProfesorAvisos
 import com.agnr.seguimientoacademico.profesores.PantallaProfesorCalificaciones
 import com.agnr.seguimientoacademico.profesores.PantallaProfesorCitasPendientes
 import com.agnr.seguimientoacademico.profesores.PantallaProfesorInicio
@@ -531,15 +532,13 @@ private fun AppSeguimientoAcademico(
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaProfesor = RutaProfesor.INICIO }
                         )
-                        RutaProfesor.ANUNCIOS -> Pantalla2Avisos(
+                        RutaProfesor.ANUNCIOS -> PantallaProfesorAvisos(
                             avisosEntidad = avisosRoom,
+                            gruposProfesor = listaGrupos.map { it.grupo },
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaProfesor = RutaProfesor.INICIO }
                         )
-                        RutaProfesor.MENSAJES_PADRES -> PantallaProfesorMensajesPadres(
-                            onAbrirMenu = abrirMenu,
-                            onRegresar = { rutaProfesor = RutaProfesor.INICIO }
-                        )
+
                         RutaProfesor.JUNTAS_TUTORES -> {
                             // TODO: Reemplazar con el nombre exacto de tu composable en el archivo de juntas
                             PantallaProfesorMensajesPadres(
@@ -573,6 +572,12 @@ private fun AppSeguimientoAcademico(
                         )
                         RutaPantalla.AVISOS -> Pantalla2Avisos(
                             avisosEntidad = avisosRoom,
+                            esDirector = true,
+                            onEliminarAviso = { aviso ->
+                                scopeAcciones.launch(Dispatchers.IO) {
+                                    repositorio.eliminarAviso(aviso)
+                                }
+                            },
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaActual = RutaPantalla.MENU }
                         )
@@ -707,6 +712,19 @@ private fun AppSeguimientoAcademico(
                         )
                         RutaPantalla.LISTADO_GRUPOS -> PantallaListadoGrupos(
                             grupos = listaGrupos,
+                            profesoresDisponibles = listaProfesores,
+                            onActualizarGrupo = { grupoAnterior, grupoActualizado ->
+                                repositorio.guardarGrupo(
+                                    GrupoEntidad(
+                                        grupo = grupoActualizado.grupo,
+                                        profesores = grupoActualizado.profesores,
+                                        pendienteSync = true
+                                    )
+                                )
+                                if (!grupoAnterior.equals(grupoActualizado.grupo, ignoreCase = true)) {
+                                    repositorio.sincronizarTodo()
+                                }
+                            },
                             onAbrirMenu = abrirMenu,
                             onRegresar = { rutaActual = RutaPantalla.MENU }
                         )

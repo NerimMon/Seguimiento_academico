@@ -85,6 +85,9 @@ interface GrupoDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarTodos(grupos: List<GrupoEntidad>)
+
+    @Query("DELETE FROM grupos WHERE grupo = :grupo")
+    suspend fun eliminarGrupo(grupo: String)
 }
 
 @Dao
@@ -166,4 +169,7 @@ interface AvisoGeneralDao {
         id: Long,
         ultimaActualizacion: Long = System.currentTimeMillis()
     )
+
+    @Query("DELETE FROM avisos_generales WHERE id = :id")
+    suspend fun eliminarPorId(id: Long)
 }
