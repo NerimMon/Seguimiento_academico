@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Campaign
-import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.EditNote
@@ -63,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.agnr.seguimientoacademico.GrupoLocal
 import com.agnr.seguimientoacademico.ProfesorLocal
 import com.agnr.seguimientoacademico.UsuarioLocal
+import java.text.Normalizer
 
 private val FondoPantalla = Color(0xFFF0F4F8)
 private val AzulMarino = Color(0xFF284361)
@@ -87,10 +87,14 @@ enum class RutaProfesor {
     RECADO_GRUPAL,
     REPORTE_ACTIVIDAD,
     ANUNCIOS,
-    MENSAJES_PADRES,
     JUNTAS_TUTORES,
     CITAS_PENDIENTES
 }
+
+private fun String.normalizarTexto(): String =
+    Normalizer.normalize(trim().lowercase(), Normalizer.Form.NFD)
+        .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+        .replace(Regex("\\s+"), " ")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,20 +113,26 @@ fun PantallaProfesorInicio(
 
     val profesorEncontrado = remember(nombreMostrado, usuario?.usuario, profesores) {
         val claveUsuario = usuario?.usuario?.trim().orEmpty()
+        val nombreNorm = nombreMostrado.normalizarTexto()
+        val claveNorm = claveUsuario.normalizarTexto()
+
         profesores.find { prof ->
             val nombreCompleto = listOf(prof.nombres, prof.apellidoPaterno, prof.apellidoMaterno)
                 .filter { it.isNotBlank() }
                 .joinToString(" ")
+                .normalizarTexto()
             val nombreCorto = listOf(prof.nombres, prof.apellidoPaterno)
                 .filter { it.isNotBlank() }
                 .joinToString(" ")
+                .normalizarTexto()
+            val nombresNorm = prof.nombres.normalizarTexto()
 
-            nombreMostrado.equals(nombreCompleto, ignoreCase = true) ||
-                    nombreMostrado.equals(nombreCorto, ignoreCase = true) ||
-                    (prof.nombres.isNotBlank() && nombreMostrado.equals(prof.nombres, ignoreCase = true)) ||
-                    (claveUsuario.isNotBlank() && (
-                            prof.numeroEmpleado.equals(claveUsuario, ignoreCase = true) ||
-                                    prof.correo.equals(claveUsuario, ignoreCase = true)
+            nombreNorm == nombreCompleto ||
+                    nombreNorm == nombreCorto ||
+                    (nombresNorm.isNotBlank() && nombreNorm == nombresNorm) ||
+                    (claveNorm.isNotBlank() && (
+                            prof.numeroEmpleado.normalizarTexto() == claveNorm ||
+                                    prof.correo.normalizarTexto() == claveNorm
                             ))
         }
     }
@@ -137,40 +147,58 @@ fun PantallaProfesorInicio(
     val numEmpleado = profesorEncontrado?.numeroEmpleado?.ifBlank { "EMP-101" } ?: "EMP-101"
     val institucion = "INST001"
 
-    val gruposAsignados = remember(nombreMostrado, profesorEncontrado, especialidad, grupos) {
+    val gruposAsignados = remember(
+        nombreMostrado,
+        usuario?.usuario,
+        profesorEncontrado,
+        especialidad,
+        grupos
+    ) {
         val candidatosIdentidad = listOfNotNull(
             nombreMostrado.takeIf { it.isNotBlank() },
+            usuario?.usuario?.takeIf { it.isNotBlank() },
             profesorEncontrado?.numeroEmpleado?.takeIf { it.isNotBlank() },
+            profesorEncontrado?.correo?.takeIf { it.isNotBlank() },
             profesorEncontrado?.let {
                 listOf(it.nombres, it.apellidoPaterno, it.apellidoMaterno)
                     .filter { parte -> parte.isNotBlank() }
                     .joinToString(" ")
+            }?.takeIf { it.isNotBlank() },
+            profesorEncontrado?.let {
+                listOf(it.nombres, it.apellidoPaterno)
+                    .filter { parte -> parte.isNotBlank() }
+                    .joinToString(" ")
             }?.takeIf { it.isNotBlank() }
-        ).distinct()
+        ).map { it.normalizarTexto() }
+            .filter { it.isNotBlank() }
+            .distinct()
 
         val filtrados = grupos.filter { grupoLocal ->
             grupoLocal.profesores.any { asignado ->
-                candidatosIdentidad.any { ref ->
-                    asignado.equals(ref, ignoreCase = true) ||
-                            asignado.contains(ref, ignoreCase = true) ||
-                            ref.contains(asignado, ignoreCase = true)
+                val asignadoNorm = asignado.normalizarTexto()
+                asignadoNorm.isNotBlank() && candidatosIdentidad.any { ref ->
+                    asignadoNorm == ref ||
+                            asignadoNorm.contains(ref) ||
+                            ref.contains(asignadoNorm)
                 }
             }
         }
 
-        filtrados.mapIndexed { index, grupoLocal ->
-            val codigoLimpio = grupoLocal.grupo.trim()
-            val etiquetaGrupo = if (codigoLimpio.startsWith("Grupo", ignoreCase = true)) {
-                codigoLimpio
-            } else {
-                "Grupo $codigoLimpio"
+        filtrados
+            .distinctBy { it.grupo.normalizarTexto() }
+            .mapIndexed { index, grupoLocal ->
+                val codigoLimpio = grupoLocal.grupo.trim()
+                val etiquetaGrupo = if (codigoLimpio.startsWith("Grupo", ignoreCase = true)) {
+                    codigoLimpio
+                } else {
+                    "Grupo $codigoLimpio"
+                }
+                GrupoProfesor(
+                    id = codigoLimpio.ifBlank { (index + 1).toString() },
+                    nombre = etiquetaGrupo,
+                    materia = especialidad
+                )
             }
-            GrupoProfesor(
-                id = codigoLimpio.ifBlank { (index + 1).toString() },
-                nombre = etiquetaGrupo,
-                materia = especialidad
-            )
-        }
     }
 
     var menuPerfilExpandido by remember { mutableStateOf(false) }
@@ -301,8 +329,7 @@ fun PantallaProfesorInicio(
             ) {
                 TarjetaNotificaciones(
                     modifier = Modifier.weight(1f),
-                    onAnunciosClick = { onNavegar(RutaProfesor.ANUNCIOS) },
-                    onMensajesClick = { onNavegar(RutaProfesor.MENSAJES_PADRES) }
+                    onAnunciosClick = { onNavegar(RutaProfesor.ANUNCIOS) }
                 )
                 TarjetaReuniones(
                     modifier = Modifier.weight(1f),
@@ -612,8 +639,7 @@ private fun BotonAccionCircular(
 @Composable
 private fun TarjetaNotificaciones(
     modifier: Modifier = Modifier,
-    onAnunciosClick: () -> Unit,
-    onMensajesClick: () -> Unit
+    onAnunciosClick: () -> Unit
 ) {
     Card(
         modifier = modifier,
@@ -646,11 +672,6 @@ private fun TarjetaNotificaciones(
                 icono = Icons.Default.Notifications,
                 texto = "Anuncios Generales",
                 onClick = onAnunciosClick
-            )
-            ItemCrema(
-                icono = Icons.Default.ChatBubble,
-                texto = "Nuevos Mensajes (Padres)",
-                onClick = onMensajesClick
             )
         }
     }

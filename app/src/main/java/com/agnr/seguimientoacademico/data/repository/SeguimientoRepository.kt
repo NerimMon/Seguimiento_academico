@@ -244,10 +244,20 @@ class SeguimientoRepository(
         }
     }
 
+    suspend fun eliminarAviso(aviso: AvisoGeneralEntidad): Boolean = withContext(Dispatchers.IO) {
+        return@withContext try {
+            val docId = aviso.docIdFirestore()
+            avisoDao.eliminarPorId(aviso.id)
+            remote.eliminarDocumento("avisos", docId)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error al eliminar aviso '${aviso.titulo}'", e)
+            false
+        }
+    }
+
     suspend fun sincronizarAvisos(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val actuales = avisoDao.observarAvisos().first()
-            val porDocId = actuales.associateBy { it.docIdFirestore() }
             val pendientes = avisoDao.obtenerPendientes()
             val idsPendientes = pendientes.map { it.docIdFirestore() }.toSet()
 
@@ -257,7 +267,20 @@ class SeguimientoRepository(
                 avisoDao.insertar(pendiente.copy(pendienteSync = false))
             }
 
-            val remotos = remote.obtenerDocumentos("avisos")
+            val documentosRemotos = remote.obtenerDocumentos("avisos")
+            val idsRemotos = documentosRemotos.map { it.first }.toSet()
+
+            val actuales = avisoDao.observarAvisos().first()
+            val porDocId = actuales.associateBy { it.docIdFirestore() }
+
+            // Eliminar en Room los avisos sincronizados que ya fueron borrados en Firestore
+            actuales
+                .filter { local -> !local.pendienteSync && local.docIdFirestore() !in idsRemotos }
+                .forEach { obsoleto ->
+                    avisoDao.eliminarPorId(obsoleto.id)
+                }
+
+            val remotos = documentosRemotos
                 .mapNotNull { (id, data) -> data.aAvisoGeneralEntidad(id) }
                 .filterNot { it.docIdFirestore() in idsPendientes }
                 .filter { remoto ->
