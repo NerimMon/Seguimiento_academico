@@ -45,7 +45,7 @@ fun Pantalla6NuevoAnuncio(
     val azulOscuro = Color(0xFF15395B)
     val scope = rememberCoroutineScope()
 
-    var banner by remember { mutableStateOf("") }
+    var titulo by remember { mutableStateOf("") }
     var descripcion by remember { mutableStateOf("") }
     var errorValidacion by remember { mutableStateOf<String?>(null) }
     var guardando by remember { mutableStateOf(false) }
@@ -87,16 +87,16 @@ fun Pantalla6NuevoAnuncio(
         }
 
         CampoEtiquetadoLocal(
-            etiqueta = "Ingrese banner (.jpg):",
-            valor = banner,
-            placeholderTexto = "Ej. aviso_junta.jpg"
+            etiqueta = "Título del anuncio",
+            valor = titulo,
+            placeholderTexto = "Ej. Junta de inicio de ciclo"
         ) {
-            banner = it
+            titulo = it
             errorValidacion = null
         }
 
         CampoEtiquetadoLocal(
-            etiqueta = "Descripcion",
+            etiqueta = "Descripción",
             valor = descripcion,
             placeholderTexto = "Escribe los detalles del anuncio..."
         ) {
@@ -120,11 +120,11 @@ fun Pantalla6NuevoAnuncio(
         Button(
             enabled = !guardando,
             onClick = {
-                val bannerLimpio = banner.trim()
+                val tituloLimpio = titulo.trim()
                 val descripcionLimpia = descripcion.trim()
 
-                if (bannerLimpio.isEmpty() && descripcionLimpia.isEmpty()) {
-                    errorValidacion = "Ingresa un banner o una descripción para el anuncio."
+                if (tituloLimpio.isEmpty() && descripcionLimpia.isEmpty()) {
+                    errorValidacion = "Ingresa un título o una descripción para el anuncio."
                     return@Button
                 }
 
@@ -134,12 +134,12 @@ fun Pantalla6NuevoAnuncio(
                         correlativo += 1
                         val nuevoAviso = AvisoGeneralItem(
                             id = "aviso_${System.currentTimeMillis()}_$correlativo",
-                            titulo = bannerLimpio,
+                            titulo = tituloLimpio,
                             descripcion = descripcionLimpia.ifBlank { "Descripcion" },
                             fecha = destinatariosPorDefecto
                         )
                         onGuardarAnuncio(nuevoAviso)
-                        banner = ""
+                        titulo = ""
                         descripcion = ""
                         errorValidacion = null
                         onRegistrarClick()

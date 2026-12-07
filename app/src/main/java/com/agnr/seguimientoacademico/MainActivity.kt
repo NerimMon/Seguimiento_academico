@@ -271,14 +271,25 @@ private fun AppSeguimientoAcademico(
                             onAbrirMenu = abrirMenu,
                             onCerrarSesion = cerrarSesion
                         )
-                        RutaTutor.ALUMNO -> PantallaTutorAlumno(
-                            usuario = usuarioActual,
-                            alumnos = listaAlumnos,
-                            profesores = listaProfesores,
-                            grupos = listaGrupos,
-                            onAbrirMenu = abrirMenu,
-                            onRegresar = { rutaTutor = RutaTutor.INICIO }
-                        )
+                        RutaTutor.ALUMNO -> {
+                            val matriculasTutorActual = remember(tutoresRoom, usuarioActual?.usuario) {
+                                val idUsuario = usuarioActual?.usuario?.trim().orEmpty()
+                                tutoresRoom.firstOrNull {
+                                    it.usuario.equals(idUsuario, ignoreCase = true) ||
+                                            it.correo.equals(idUsuario, ignoreCase = true)
+                                }?.matriculasAlumnos.orEmpty()
+                            }
+
+                            PantallaTutorAlumno(
+                                usuario = usuarioActual,
+                                alumnos = listaAlumnos,
+                                profesores = listaProfesores,
+                                grupos = listaGrupos,
+                                matriculasTutor = matriculasTutorActual,
+                                onAbrirMenu = abrirMenu,
+                                onRegresar = { rutaTutor = RutaTutor.INICIO }
+                            )
+                        }
                         RutaTutor.PROFESORES -> PantallaTutorProfesores(
                             profesores = listaProfesores,
                             grupos = listaGrupos,
@@ -555,6 +566,7 @@ private fun AppSeguimientoAcademico(
                             onCerrarSesion = cerrarSesion
                         )
                         RutaPantalla.MENU -> Pantalla3Menu(
+                            nombreDirector = usuarioActual?.nombre.orEmpty(),
                             onNavegar = { destino -> rutaActual = destino },
                             onAbrirMenu = abrirMenu,
                             onRegresar = cerrarSesion
@@ -632,6 +644,7 @@ private fun AppSeguimientoAcademico(
                             onRegistrarClick = { rutaActual = RutaPantalla.MENU }
                         )
                         RutaPantalla.REGISTRAR_ALUMNO -> Pantalla6RegistrarAlumno(
+                            gruposDisponibles = listaGrupos,
                             onGuardarAlumno = { alumno ->
                                 repositorio.guardarAlumno(
                                     AlumnoEntidad(
