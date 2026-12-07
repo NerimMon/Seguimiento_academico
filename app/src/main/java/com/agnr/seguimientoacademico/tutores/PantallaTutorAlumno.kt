@@ -1,7 +1,11 @@
 package com.agnr.seguimientoacademico
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,9 +18,14 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,24 +65,45 @@ fun PantallaTutorAlumno(
     alumnos: List<AlumnoLocal> = emptyList(),
     profesores: List<ProfesorLocal> = emptyList(),
     grupos: List<GrupoLocal> = emptyList(),
+    matriculasTutor: List<String> = emptyList(),
     onAbrirMenu: () -> Unit = {},
     onRegresar: () -> Unit = {}
 ) {
     val fondo = Color(0xFFF5F8FB)
     val azulOscuro = Color(0xFF15395B)
+    val azulClaro = Color(0xFFDCE6F1)
 
-    val alumnoActual = remember(alumnos, usuario?.usuario, usuario?.nombre) {
+    val alumnosDelTutor = remember(alumnos, usuario?.usuario, usuario?.nombre, matriculasTutor) {
         val claveUsuario = usuario?.usuario?.trim().orEmpty()
         val nombreUsuario = usuario?.nombre?.trim().orEmpty()
+        val matriculasSet = matriculasTutor.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
 
-        alumnos.firstOrNull { alumno ->
+        val filtrados = alumnos.filter { alumno ->
             val correo = alumno.correoTutor.trim()
-            correo.isNotBlank() && (
-                    (claveUsuario.isNotBlank() && correo.contains(claveUsuario, ignoreCase = true)) ||
+            val coincideMatricula = alumno.matricula.trim().lowercase() in matriculasSet
+            val coincideCorreo = correo.isNotBlank() && (
+                    (claveUsuario.isNotBlank() && (
+                            correo.equals(claveUsuario, ignoreCase = true) ||
+                                    correo.substringBefore("@").equals(claveUsuario, ignoreCase = true) ||
+                                    correo.contains(claveUsuario, ignoreCase = true)
+                            )) ||
                             (nombreUsuario.isNotBlank() && correo.contains(nombreUsuario, ignoreCase = true))
                     )
-        } ?: alumnos.firstOrNull()
+            coincideMatricula || coincideCorreo
+        }
+
+        if (filtrados.isNotEmpty()) filtrados else alumnos
     }
+
+    var indiceSeleccionado by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(alumnosDelTutor.size) {
+        if (indiceSeleccionado >= alumnosDelTutor.size) {
+            indiceSeleccionado = 0
+        }
+    }
+
+    val alumnoActual = alumnosDelTutor.getOrNull(indiceSeleccionado)
 
     val nombreCompletoAlumno = remember(alumnoActual) {
         alumnoActual?.let {
@@ -159,6 +189,43 @@ fun PantallaTutorAlumno(
             onAbrirMenu = onAbrirMenu,
             onRegresarConfirmado = onRegresar
         )
+
+        if (alumnosDelTutor.size > 1) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Alumnos vinculados (${alumnosDelTutor.size}):",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFF475569)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+            ) {
+                alumnosDelTutor.forEachIndexed { index, alumno ->
+                    val seleccionado = index == indiceSeleccionado
+                    val etiqueta = listOf(alumno.nombres, alumno.apellidoPaterno)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" ")
+                        .ifBlank { alumno.matricula }
+
+                    Text(
+                        text = if (alumno.grado.isNotBlank()) "$etiqueta (${alumno.grado})" else etiqueta,
+                        fontSize = 13.sp,
+                        fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
+                        color = if (seleccionado) Color.White else azulOscuro,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (seleccionado) azulOscuro else azulClaro)
+                            .clickable { indiceSeleccionado = index }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
         Card(

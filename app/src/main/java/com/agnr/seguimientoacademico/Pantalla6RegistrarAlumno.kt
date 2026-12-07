@@ -18,10 +18,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,8 +50,10 @@ private fun normalizarGradoAlumno(valor: String): String =
         .trim()
         .uppercase()
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Pantalla6RegistrarAlumno(
+    gruposDisponibles: List<GrupoLocal> = emptyList(),
     onGuardarAlumno: suspend (AlumnoLocal) -> Unit = {},
     onAbrirMenu: () -> Unit = {},
     onRegresar: () -> Unit = {},
@@ -55,6 +63,13 @@ fun Pantalla6RegistrarAlumno(
     val azulOscuro = Color(0xFF15395B)
     val scope = rememberCoroutineScope()
 
+    val opcionesGrupos = remember(gruposDisponibles) {
+        gruposDisponibles
+            .map { normalizarGradoAlumno(it.grupo) }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+
     var matricula by remember { mutableStateOf("") }
     var nombres by remember { mutableStateOf("") }
     var apellidoMaterno by remember { mutableStateOf("") }
@@ -63,10 +78,19 @@ fun Pantalla6RegistrarAlumno(
     var mm by remember { mutableStateOf("") }
     var yyyy by remember { mutableStateOf("") }
     var correoTutor by remember { mutableStateOf("") }
-    var grado by remember { mutableStateOf("") }
+    var grado by remember { mutableStateOf(opcionesGrupos.firstOrNull().orEmpty()) }
+    var menuGrupoExpandido by remember { mutableStateOf(false) }
 
     var errorValidacion by remember { mutableStateOf<String?>(null) }
     var guardando by remember { mutableStateOf(false) }
+
+    LaunchedEffect(opcionesGrupos) {
+        if (opcionesGrupos.isEmpty()) {
+            grado = ""
+        } else if (grado !in opcionesGrupos) {
+            grado = opcionesGrupos.first()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -173,13 +197,91 @@ fun Pantalla6RegistrarAlumno(
             errorValidacion = null
         }
 
-        CampoEtiquetadoLocal(
-            etiqueta = "Grado: (Ej. 3A)",
-            valor = grado,
-            placeholderTexto = "Ej. 3A"
-        ) {
-            grado = it
-            errorValidacion = null
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+            text = "Grupo / Grado:",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF1A202C)
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+
+        if (opcionesGrupos.isEmpty()) {
+            OutlinedTextField(
+                value = "",
+                onValueChange = {},
+                readOnly = true,
+                enabled = false,
+                placeholder = {
+                    Text(
+                        text = "No hay grupos registrados en la base de datos",
+                        color = Color(0xFF8A94A6)
+                    )
+                },
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    disabledContainerColor = Color(0xFFF1F5F9),
+                    disabledTextColor = Color(0xFF64748B)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            ExposedDropdownMenuBox(
+                expanded = menuGrupoExpandido,
+                onExpandedChange = {
+                    if (!guardando) {
+                        menuGrupoExpandido = !menuGrupoExpandido
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedTextField(
+                    value = grado,
+                    onValueChange = {},
+                    readOnly = true,
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = "Selecciona un grupo",
+                            color = Color(0xFF8A94A6)
+                        )
+                    },
+                    trailingIcon = {
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuGrupoExpandido)
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = !guardando)
+                        .fillMaxWidth()
+                )
+
+                ExposedDropdownMenu(
+                    expanded = menuGrupoExpandido,
+                    onDismissRequest = { menuGrupoExpandido = false },
+                    modifier = Modifier.background(Color.White)
+                ) {
+                    opcionesGrupos.forEach { grupoOpcion ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = grupoOpcion,
+                                    color = Color(0xFF1A202C),
+                                    fontWeight = if (grupoOpcion == grado) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            onClick = {
+                                grado = grupoOpcion
+                                menuGrupoExpandido = false
+                                errorValidacion = null
+                            }
+                        )
+                    }
+                }
+            }
         }
 
         if (errorValidacion != null) {
@@ -196,7 +298,7 @@ fun Pantalla6RegistrarAlumno(
 
         Spacer(modifier = Modifier.height(20.dp))
         Button(
-            enabled = !guardando,
+            enabled = !guardando && opcionesGrupos.isNotEmpty(),
             onClick = {
                 val matriculaLimpia = matricula.trim().uppercase()
                 val nombresLimpios = nombres.trim()
@@ -211,6 +313,10 @@ fun Pantalla6RegistrarAlumno(
                 }
                 if (nombresLimpios.isEmpty() && apPaternoLimpio.isEmpty()) {
                     errorValidacion = "Ingresa el nombre o apellido del alumno."
+                    return@Button
+                }
+                if (gradoLimpio.isEmpty() || gradoLimpio !in opcionesGrupos) {
+                    errorValidacion = "Selecciona un grupo registrado en la base de datos."
                     return@Button
                 }
 
@@ -251,7 +357,7 @@ fun Pantalla6RegistrarAlumno(
                         mm = ""
                         yyyy = ""
                         correoTutor = ""
-                        grado = ""
+                        grado = opcionesGrupos.firstOrNull().orEmpty()
                         errorValidacion = null
                         onRegistrarClick()
                     } finally {
