@@ -262,16 +262,27 @@ private fun AppSeguimientoAcademico(
             when (usuarioActual?.rol) {
                 RolUsuario.PADRE_DE_FAMILIA -> {
                     when (rutaTutor) {
-                        RutaTutor.INICIO -> PantallaTutorInicio(
-                            usuario = usuarioActual,
-                            alumnos = listaAlumnos,
-                            profesores = listaProfesores,
-                            grupos = listaGrupos,
-                            onSeleccionarProfesor = { profesorSeleccionado = it },
-                            onNavegar = { rutaTutor = it },
-                            onAbrirMenu = abrirMenu,
-                            onCerrarSesion = cerrarSesion
-                        )
+                        RutaTutor.INICIO -> {
+                            val matriculasTutorInicio = remember(tutoresRoom, usuarioActual?.usuario) {
+                                val idUsuario = usuarioActual?.usuario?.trim().orEmpty()
+                                tutoresRoom.firstOrNull {
+                                    it.usuario.equals(idUsuario, ignoreCase = true) ||
+                                            it.correo.equals(idUsuario, ignoreCase = true)
+                                }?.matriculasAlumnos.orEmpty()
+                            }
+
+                            PantallaTutorInicio(
+                                usuario = usuarioActual,
+                                alumnos = listaAlumnos,
+                                profesores = listaProfesores,
+                                grupos = listaGrupos,
+                                matriculasTutor = matriculasTutorInicio,
+                                onSeleccionarProfesor = { profesorSeleccionado = it },
+                                onNavegar = { rutaTutor = it },
+                                onAbrirMenu = abrirMenu,
+                                onCerrarSesion = cerrarSesion
+                            )
+                        }
                         RutaTutor.ALUMNO -> {
                             val matriculasTutorActual = remember(tutoresRoom, usuarioActual?.usuario) {
                                 val idUsuario = usuarioActual?.usuario?.trim().orEmpty()

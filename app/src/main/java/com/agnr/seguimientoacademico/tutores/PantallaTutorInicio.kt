@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.Normalizer
 
 enum class RutaTutor {
     INICIO,
@@ -49,12 +50,17 @@ data class ProfesorTutorInfo(
     val turno: String
 )
 
+private fun String.normalizarBusqueda(): String =
+    Normalizer.normalize(this.trim().lowercase(), Normalizer.Form.NFD)
+        .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+
 @Composable
 fun PantallaTutorInicio(
     usuario: UsuarioLocal?,
     alumnos: List<AlumnoLocal> = emptyList(),
     profesores: List<ProfesorLocal> = emptyList(),
     grupos: List<GrupoLocal> = emptyList(),
+    matriculasTutor: List<String> = emptyList(),
     onSeleccionarProfesor: (ProfesorTutorInfo) -> Unit = {},
     onNavegar: (RutaTutor) -> Unit,
     onAbrirMenu: () -> Unit,
@@ -64,17 +70,41 @@ fun PantallaTutorInicio(
     val azulOscuro = Color(0xFF15395B)
     val azulClaro = Color(0xFFDCE6F1)
 
-    val alumnoPrincipal = remember(alumnos, usuario?.usuario, usuario?.nombre) {
-        val claveUsuario = usuario?.usuario?.trim().orEmpty()
-        val nombreUsuario = usuario?.nombre?.trim().orEmpty()
+    val alumnosDelTutor = remember(alumnos, usuario, matriculasTutor) {
+        val matriculasNormalizadas = matriculasTutor
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
 
-        alumnos.firstOrNull { alumno ->
-            val correo = alumno.correoTutor.trim()
-            correo.isNotBlank() && (
-                    (claveUsuario.isNotBlank() && correo.contains(claveUsuario, ignoreCase = true)) ||
-                            (nombreUsuario.isNotBlank() && correo.contains(nombreUsuario, ignoreCase = true))
-                    )
-        } ?: alumnos.firstOrNull()
+        if (matriculasNormalizadas.isNotEmpty()) {
+            alumnos.filter { it.matricula.trim() in matriculasNormalizadas }
+        } else {
+            val claveUsuario = usuario?.usuario?.normalizarBusqueda().orEmpty()
+            val nombreUsuario = usuario?.nombre?.normalizarBusqueda().orEmpty()
+
+            val palabrasIgnoradas = setOf("de", "del", "la", "las", "los", "el", "y")
+            val tokensNombre = nombreUsuario
+                .split(Regex("\\s+"))
+                .map { it.trim() }
+                .filter { it.length >= 3 && it !in palabrasIgnoradas }
+
+            alumnos.filter { alumno ->
+                val correo = alumno.correoTutor.normalizarBusqueda()
+                if (correo.isBlank()) return@filter false
+
+                val matchUsuarioExacto = claveUsuario.isNotBlank() && correo == claveUsuario
+                val matchClave = claveUsuario.length >= 4 && correo.contains(claveUsuario)
+                val matchNombreCompleto = nombreUsuario.length >= 4 && correo.contains(nombreUsuario)
+                val matchTodosLosTokens = tokensNombre.size >= 2 &&
+                        tokensNombre.all { token -> correo.contains(token) }
+
+                matchUsuarioExacto || matchClave || matchNombreCompleto || matchTodosLosTokens
+            }
+        }
+    }
+
+    val alumnoPrincipal = remember(alumnosDelTutor) {
+        alumnosDelTutor.firstOrNull()
     }
 
     val grupoPrincipal = remember(alumnoPrincipal, grupos) {
@@ -85,10 +115,7 @@ fun PantallaTutorInicio(
 
     val profesoresBD = remember(profesores, grupos, grupoPrincipal) {
         profesores.map { prof ->
-            val nombreCompleto = listOf(prof.nombres, prof.apellidoPaterno, prof.apellidoMaterno)
-                .filter { it.isNotBlank() }
-                .joinToString(" ")
-                .ifBlank { prof.numeroEmpleado }
+            val nombreCompleto = prof.nombreCompleto()
 
             val grupoAsignado = grupos.firstOrNull { g ->
                 g.profesores.any {
@@ -106,18 +133,20 @@ fun PantallaTutorInicio(
         }
     }
 
-    val tituloSubseccion = remember(alumnoPrincipal, grupoPrincipal) {
-        val nombreAlumno = alumnoPrincipal?.let {
-            listOf(it.nombres, it.apellidoPaterno, it.apellidoMaterno)
-                .filter { parte -> parte.isNotBlank() }
-                .joinToString(" ")
-        }.orEmpty()
-
+    val tituloSubseccion = remember(alumnosDelTutor, alumnoPrincipal, grupoPrincipal) {
         when {
-            nombreAlumno.isNotBlank() && grupoPrincipal.isNotBlank() -> "$nombreAlumno | $grupoPrincipal"
-            nombreAlumno.isNotBlank() -> nombreAlumno
-            grupoPrincipal.isNotBlank() -> "Grupo $grupoPrincipal"
-            else -> "Sin alumno registrado"
+            alumnosDelTutor.size > 1 -> "Más de 1 alumno"
+            alumnosDelTutor.size == 1 -> {
+                val nombreAlumno = alumnoPrincipal?.nombreCompleto().orEmpty()
+                val grupoAlumno = alumnoPrincipal?.grado?.takeIf { it.isNotBlank() } ?: grupoPrincipal
+
+                when {
+                    nombreAlumno.isNotBlank() && grupoAlumno.isNotBlank() -> "$nombreAlumno | $grupoAlumno"
+                    nombreAlumno.isNotBlank() -> nombreAlumno
+                    else -> "Sin alumno asignado"
+                }
+            }
+            else -> "Sin alumno asignado"
         }
     }
 
